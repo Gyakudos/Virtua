@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AvatarConfig, AvatarState, Character, Conversation, OllamaHealth, Persona, StoredMessage, StreamHandlers
 } from '../shared/types'
+import { applyContentMode, vrmDisplayName } from '../shared/adult'
 import { AVATAR_MODE_NOTICE_KEY } from './api'
 import type { NativeAvatar } from './localApi'
 import type { MobileControls, MobileMode } from './mobile'
@@ -84,6 +85,7 @@ export default function MobileChat({ kind, controls, mode }: Props) {
   const [characters, setCharacters] = useState<Character[]>([])
   const [characterId, setCharacterId] = useState<string | null>(null)
   const [ooc, setOoc] = useState(false)
+  const [adultEnabled, setAdultEnabled] = useState(false)
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -92,6 +94,7 @@ export default function MobileChat({ kind, controls, mode }: Props) {
   const [avatarConfig, setAvatarConfig] = useState<AvatarConfig>(DEFAULT_AVATAR)
   const [avatarState, setAvatarState] = useState<AvatarState>('idle')
   const [avatarFiles, setAvatarFiles] = useState<NativeAvatar[]>([])
+  const adultVrmName = vrmDisplayName(avatarConfig.vrmPath)
 
   const modelRef = useRef(model)
   const partialRef = useRef('')
@@ -115,6 +118,16 @@ export default function MobileChat({ kind, controls, mode }: Props) {
     })
     return () => { alive = false }
   }, [controls])
+
+  useEffect(() => {
+    let alive = true
+    void window.api.adult.get(adultVrmName || null).then((enabled) => {
+      if (alive) setAdultEnabled(enabled)
+    }).catch(() => {
+      if (alive) setAdultEnabled(false)
+    })
+    return () => { alive = false }
+  }, [adultVrmName])
 
   useEffect(() => {
     const notice = localStorage.getItem(AVATAR_MODE_NOTICE_KEY)
@@ -342,7 +355,7 @@ export default function MobileChat({ kind, controls, mode }: Props) {
       model,
       stream: true,
       messages: [
-        { role: 'system' as const, content: systemPrompt },
+        { role: 'system' as const, content: applyContentMode(systemPrompt, adultEnabled, adultVrmName || undefined) },
         ...history.map((item) => ({ role: item.role, content: item.content }))
       ]
     }
@@ -529,6 +542,26 @@ export default function MobileChat({ kind, controls, mode }: Props) {
             OOC
           </button>
         )}
+        <button
+          type="button"
+          className={`composer-chip ${adultEnabled ? 'active' : ''}`}
+          onClick={() => {
+            const name = adultVrmName || null
+            if (adultEnabled) {
+              setAdultEnabled(false)
+              void window.api.adult.set(false, name)
+              return
+            }
+            if (!window.confirm(
+              `Enable Adult mode${adultVrmName ? ` for ${adultVrmName}` : ''}? This allows mature fictional roleplay between consenting adult characters. No minors, coercion, or real-person impersonation. You can turn it off any time.`
+            )) return
+            setAdultEnabled(true)
+            void window.api.adult.set(true, name)
+          }}
+          title="Opt-in adult fictional roleplay. Off by default."
+        >
+          Adult{adultVrmName ? ` · ${adultVrmName}` : ''}
+        </button>
         <textarea
           ref={textareaRef}
           className="composer-input"

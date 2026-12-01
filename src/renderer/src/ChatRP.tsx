@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import Avatar from './Avatar'
 import { clipboardHasImage, insertPastedImage } from './imagePaste'
 import type { AvatarConfig, AvatarState, Character, Conversation, OllamaHealth, StoredMessage, TraitMap } from '../../shared/types'
+import { applyContentMode, vrmDisplayName } from '../../shared/adult'
 
 const TRAIT_KEYS = [
   'warmth', 'curiosity', 'humor', 'shyness', 'formality', 'energy', 'empathy', 'stubbornness', 'playfulness', 'patience'
@@ -80,6 +81,7 @@ export default function ChatRP() {
   const [imageBusy, setImageBusy] = useState(false)
   const [streaming, setStreaming] = useState(false)
   const [ooc, setOoc] = useState(false)
+  const [adultEnabled, setAdultEnabled] = useState(false)
   const [alwaysOnTop, setAlwaysOnTop] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
   const [showAvatar, setShowAvatar] = useState(true)
@@ -87,6 +89,7 @@ export default function ChatRP() {
     visible: true, quality: 'low', vrmPath: null, zoom: 1
   })
   const [avatarState, setAvatarState] = useState<AvatarState>('idle')
+  const adultVrmName = vrmDisplayName(avatarConfig.vrmPath)
   const [error, setError] = useState<string | null>(null)
 
   const requestIdRef = useRef<string | null>(null)
@@ -117,6 +120,16 @@ export default function ChatRP() {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    let alive = true
+    void window.api.adult.get(adultVrmName || null).then((enabled) => {
+      if (alive) setAdultEnabled(enabled)
+    }).catch(() => {
+      if (alive) setAdultEnabled(false)
+    })
+    return () => { alive = false }
+  }, [adultVrmName])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -152,7 +165,7 @@ export default function ChatRP() {
       requestId: makeId(),
       model: selectedModel,
       messages: [
-        { role: 'system' as const, content: buildPrompt(character, ooc) },
+        { role: 'system' as const, content: applyContentMode(buildPrompt(character, ooc), adultEnabled, adultVrmName || undefined) },
         ...history.map((message) => ({ role: message.role, content: message.content }))
       ]
     }
@@ -330,6 +343,21 @@ export default function ChatRP() {
         <label className="checkbox">
           <input type="checkbox" checked={ooc} onChange={(event) => setOoc(event.target.checked)} />
           <span>OOC</span>
+        </label>
+        <label className="checkbox" title="Opt-in adult fictional roleplay. Off by default.">
+          <input
+            type="checkbox"
+            checked={adultEnabled}
+            onChange={(event) => {
+              const enabled = event.target.checked
+              if (enabled && !window.confirm(
+                `Enable Adult mode${adultVrmName ? ` for ${adultVrmName}` : ''}? This allows mature fictional roleplay between consenting adult characters. No minors, coercion, or real-person impersonation. You can turn it off any time.`
+              )) return
+              setAdultEnabled(enabled)
+              void window.api.adult.set(enabled, adultVrmName || null)
+            }}
+          />
+          <span>Adult{adultVrmName ? ` · ${adultVrmName}` : ''}</span>
         </label>
       </div>
 

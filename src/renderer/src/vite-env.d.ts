@@ -109,6 +109,10 @@ declare global {
         getEnabled(): Promise<boolean>
         setEnabled(enabled: boolean): Promise<void>
       }
+      adult: {
+        get(name?: string | null): Promise<boolean>
+        set(enabled: boolean, name?: string | null): Promise<void>
+      }
       system: {
         shortcutStatus(): Promise<boolean>
         shortcutCreate(): Promise<string>

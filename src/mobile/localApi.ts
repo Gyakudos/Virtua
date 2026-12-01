@@ -3,6 +3,7 @@ import type {
   ChatRequest, OllamaHealth, OllamaModel, RagSource, SpokenAudio, StreamHandlers,
   UpdateInfo, VrmFileInfo, VoiceConfig, VoiceStatus
 } from '../shared/types'
+import { ADULT_MODE_KEY, ADULT_VRM_KEY, adultVrmEnabled, setAdultVrmEnabled } from '../shared/adult'
 import { BUILD_VERSION } from '../shared/version'
 import { createApiProxy } from './apiContract'
 import { readLinkConfig } from './linkedApi'
@@ -506,6 +507,19 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
         return store.setting('rag.enabled') === 'true'
       case 'rag.setEnabled':
         return store.setSetting('rag.enabled', args[0] === true ? 'true' : 'false')
+
+      case 'adult.get': {
+        const name = typeof args[0] === 'string' ? args[0] : ''
+        return name
+          ? adultVrmEnabled(store.setting(ADULT_VRM_KEY), name)
+          : store.setting(ADULT_MODE_KEY) === 'true'
+      }
+      case 'adult.set': {
+        const enabled = args[0] === true
+        const name = typeof args[1] === 'string' ? args[1] : ''
+        if (name) return store.setSetting(ADULT_VRM_KEY, setAdultVrmEnabled(store.setting(ADULT_VRM_KEY), name, enabled))
+        return store.setSetting(ADULT_MODE_KEY, String(enabled))
+      }
 
       case 'system.shortcutStatus':
       case 'system.hotkeyStatus':

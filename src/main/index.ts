@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
 import type { WebContents } from 'electron'
 import { join } from 'node:path'
 import { BUILD_VERSION } from '../shared/version'
+import { ADULT_MODE_KEY, ADULT_VRM_KEY, adultVrmEnabled, setAdultVrmEnabled } from '../shared/adult'
 import type {
   AgentMessage, AvatarConfig, ChatRequest, ConnectorKind, ConnectorRunRequest, ConversationKind, DevRunRequest,
   PendingApproval, Persona, Character, RagResult, VoiceConfig
@@ -295,6 +296,14 @@ function registerIpc(): void {
   )
   ipcMain.handle('rag:getEnabled', () => store.getSetting('rag.enabled') !== 'false')
   ipcMain.handle('rag:setEnabled', (_event, enabled: boolean) => store.setSetting('rag.enabled', String(enabled)))
+
+  ipcMain.handle('adult:get', (_event, name?: string | null) => name
+    ? adultVrmEnabled(store.getSetting(ADULT_VRM_KEY), name)
+    : store.getSetting(ADULT_MODE_KEY) === 'true')
+  ipcMain.handle('adult:set', (_event, enabled: boolean, name?: string | null) => {
+    if (name) store.setSetting(ADULT_VRM_KEY, setAdultVrmEnabled(store.getSetting(ADULT_VRM_KEY), name, enabled))
+    else store.setSetting(ADULT_MODE_KEY, String(enabled))
+  })
 
   ipcMain.handle('dev:listRepos', () => dev.listRepos())
   ipcMain.handle('dev:gitStatus', (_event, repoPath: string) => dev.gitStatus(repoPath))

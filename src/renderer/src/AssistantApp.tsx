@@ -31,6 +31,7 @@ import type {
   VoiceConfig,
   VoiceStatus
 } from '../../shared/types'
+import { applyContentMode, vrmDisplayName } from '../../shared/adult'
 
 interface RecordingSession {
   stream: MediaStream
@@ -87,6 +88,7 @@ export default function AssistantApp() {
   const [streaming, setStreaming] = useState(false)
   const [useStream, setUseStream] = useState(true)
   const [agentMode, setAgentMode] = useState(false)
+  const [adultEnabled, setAdultEnabled] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -141,6 +143,7 @@ export default function AssistantApp() {
     visible: false, quality: 'low', vrmPath: null, zoom: 1
   })
   const [avatarState, setAvatarState] = useState<AvatarState>('idle')
+  const adultVrmName = vrmDisplayName(avatarConfig.vrmPath)
   const [shortcutPresent, setShortcutPresent] = useState(false)
   const [hotkeyBound, setHotkeyBound] = useState(false)
   const [hotkeyName, setHotkeyName] = useState('')
@@ -287,6 +290,16 @@ export default function AssistantApp() {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  useEffect(() => {
+    let alive = true
+    void window.api.adult.get(adultVrmName || null).then((enabled) => {
+      if (alive) setAdultEnabled(enabled)
+    }).catch(() => {
+      if (alive) setAdultEnabled(false)
+    })
+    return () => { alive = false }
+  }, [adultVrmName])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -729,7 +742,7 @@ export default function AssistantApp() {
       requestId: makeId(),
       model: selectedModel,
       messages: [
-        { role: 'system' as const, content: systemPrompt },
+        { role: 'system' as const, content: applyContentMode(systemPrompt, adultEnabled, adultVrmName || undefined) },
         ...history.map((message) => ({ role: message.role, content: message.content }))
       ]
     }
@@ -1181,6 +1194,21 @@ export default function AssistantApp() {
               }}
             />
             <span>Use knowledge</span>
+          </label>
+          <label className="checkbox" title="Opt-in adult fictional roleplay. Off by default.">
+            <input
+              type="checkbox"
+              checked={adultEnabled}
+              onChange={(event) => {
+                const enabled = event.target.checked
+                if (enabled && !window.confirm(
+                  `Enable Adult mode${adultVrmName ? ` for ${adultVrmName}` : ''}? This allows mature fictional roleplay between consenting adult characters. No minors, coercion, or real-person impersonation. You can turn it off any time.`
+                )) return
+                setAdultEnabled(enabled)
+                void window.api.adult.set(enabled, adultVrmName || null)
+              }}
+            />
+            <span>Adult{adultVrmName ? ` · ${adultVrmName}` : ''}</span>
           </label>
           <span className="spacer" />
           <button type="button" className="small" onClick={() => patchAvatar({ visible: !avatarConfig.visible })}>Avatar</button>

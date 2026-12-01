@@ -256,6 +256,11 @@ const api = {
     setEnabled: (enabled: boolean): Promise<void> => ipcRenderer.invoke('rag:setEnabled', enabled)
   },
 
+  adult: {
+    get: (name?: string | null): Promise<boolean> => ipcRenderer.invoke('adult:get', name),
+    set: (enabled: boolean, name?: string | null): Promise<void> => ipcRenderer.invoke('adult:set', enabled, name)
+  },
+
   system: {
     shortcutStatus: (): Promise<boolean> => ipcRenderer.invoke('system:shortcutStatus'),
     shortcutCreate: (): Promise<string> => ipcRenderer.invoke('system:shortcutCreate'),

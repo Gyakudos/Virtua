@@ -47,7 +47,8 @@ function defaults(): BackupPayload {
       { key: 'ui.theme', value: 'dark' },
       { key: 'avatar.config', value: JSON.stringify({ visible: false, quality: 'low', vrmPath: null, zoom: 1 }) },
       { key: 'voice.config', value: JSON.stringify({ ttsEngine: 'sapi', sapiVoice: '', sapiRate: 0, piperExecutable: '', piperModel: '', piperConfig: '', sttLanguage: 'en' }) },
-      { key: 'rag.enabled', value: 'false' }
+      { key: 'rag.enabled', value: 'false' },
+      { key: 'adult.enabled', value: 'false' }
     ]
   }
 }
