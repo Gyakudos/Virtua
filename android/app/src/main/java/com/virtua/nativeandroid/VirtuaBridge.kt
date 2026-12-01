@@ -447,9 +447,13 @@ class VirtuaBridge(
             loadedModel = null
             loadedPath = null
 
-            val file = File(path)
+            // The UI passes the model name returned by listModels(), which is usually a
+            // bare filename. Resolve it inside app-private modelsDir instead of treating
+            // it as a path relative to the WebView process working directory.
+            val requested = File(path)
+            val file = modelFile((if (requested.isAbsolute) requested else File(modelsDir, path)).absolutePath)
             if (!file.exists() || !file.isFile) {
-                throw IllegalArgumentException("Model file not found: $path")
+                throw IllegalArgumentException("Model file not found: ${file.absolutePath}")
             }
 
             // Llama.loadModel(modelPath: String, config: LlamaConfig): suspend LlamaModel
