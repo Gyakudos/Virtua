@@ -1,11 +1,29 @@
 import { dialog } from 'electron'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { basename, extname } from 'node:path'
 import type { AvatarConfig, VrmFileInfo } from '../shared/types'
+import { vrmMetadataTitle } from '../shared/vrm'
 import * as store from './storage'
 
 const CONFIG_KEY = 'avatar.config'
 const DEFAULT_CONFIG: AvatarConfig = { visible: false, quality: 'low', vrmPath: null, zoom: 1 }
+const titleCache = new Map<string, { mtimeMs: number; size: number; title: string }>()
+
+/** VRM title from the model's own metadata, falling back to the file name. */
+export function getVrmTitle(path: string | null | undefined): string {
+  if (!path) return ''
+  const fallback = basename(path, extname(path))
+  try {
+    const info = statSync(path)
+    const cached = titleCache.get(path)
+    if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.title
+    const title = vrmMetadataTitle(new Uint8Array(readFileSync(path))) ?? fallback
+    titleCache.set(path, { mtimeMs: info.mtimeMs, size: info.size, title })
+    return title
+  } catch {
+    return fallback
+  }
+}
 
 function clampZoom(value: unknown): number {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_CONFIG.zoom

@@ -3,8 +3,10 @@ import type {
   ChatRequest, OllamaHealth, OllamaModel, RagSource, SpokenAudio, StreamHandlers,
   UpdateInfo, VrmFileInfo, VoiceConfig, VoiceStatus
 } from '../shared/types'
-import { ADULT_MODE_KEY, ADULT_VRM_KEY, adultVrmEnabled, setAdultVrmEnabled } from '../shared/adult'
+import { ADULT_MODE_KEY, ADULT_VISUAL_KEY, ADULT_VRM_KEY, adultVrmEnabled, adultVisualEnabled,
+  setAdultVrmEnabled, setAdultVisualEnabled } from '../shared/adult'
 import { BUILD_VERSION } from '../shared/version'
+import { vrmMetadataTitle } from '../shared/vrm'
 import { createApiProxy } from './apiContract'
 import { readLinkConfig } from './linkedApi'
 import { bytesFromBase64, bytesToBase64, callNative, nativeAvailable } from './native'
@@ -520,6 +522,16 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
         if (name) return store.setSetting(ADULT_VRM_KEY, setAdultVrmEnabled(store.setting(ADULT_VRM_KEY), name, enabled))
         return store.setSetting(ADULT_MODE_KEY, String(enabled))
       }
+      case 'adult.getVisual': {
+        const name = typeof args[0] === 'string' ? args[0] : ''
+        return name ? adultVisualEnabled(store.setting(ADULT_VISUAL_KEY), name) : false
+      }
+      case 'adult.setVisual': {
+        const enabled = args[0] === true
+        const name = typeof args[1] === 'string' ? args[1] : ''
+        if (name) return store.setSetting(ADULT_VISUAL_KEY, setAdultVisualEnabled(store.setting(ADULT_VISUAL_KEY), name, enabled))
+        return undefined
+      }
 
       case 'system.shortcutStatus':
       case 'system.hotkeyStatus':
@@ -595,6 +607,23 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
         }
         vrmCache.set(info.path, info)
         return info
+      }
+      case 'avatar.title': {
+        const path = typeof args[0] === 'string' ? args[0] : ''
+        if (!path) return ''
+        const candidates = path.split(/[\\/]/)
+        const file = candidates[candidates.length - 1] ?? ''
+        const fallback = file.replace(/\.[^.]+$/, '')
+        const cached = vrmCache.get(path)
+        if (cached) return vrmMetadataTitle(cached.data) ?? fallback
+        try {
+          const result = await callNative<{ name: string; path: string; dataBase64: string }>('readVrm', { path })
+          const data = bytesFromBase64(result.dataBase64)
+          vrmCache.set(path, { name: result.name, path, data })
+          return vrmMetadataTitle(data) ?? fallback
+        } catch {
+          return fallback
+        }
       }
 
       case 'images.ocrClipboard':

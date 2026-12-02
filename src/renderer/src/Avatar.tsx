@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { AvatarConfig, AvatarState, RendererInfo } from '../../shared/types'
+import { vrmDisplayName } from '../../shared/adult'
 
 interface AvatarProps {
   state: AvatarState
   config: AvatarConfig
   onPatch: (patch: Partial<AvatarConfig>) => void
+  /** Per-VRM mature visual state. Hides separately named covering meshes only. */
+  matureVisual?: boolean
+  onMatureVisualChange?: (enabled: boolean) => void
   /** Live 0..1 amplitude from the currently playing local speech audio. */
   getMouthLevel?: () => number
 }
@@ -48,6 +52,17 @@ function applyIdlePose(vrm: VRM, blend: number, t: number): void {
 const ZOOM_MIN = 0.6
 const ZOOM_MAX = 2.5
 
+/**
+ * Conservative, name-based match for separately modeled covering meshes.
+ * Merged meshes are left untouched, so this never guesses at geometry.
+ */
+const COVERING_MESH =
+  /(cloth|clothing|costume|shirt|jacket|coat|dress|skirt|pants|shorts|uniform|sweater|hoodie|sock|shoe|glove|belt|cloak|robe|armor|garment|tops|bottoms)/i
+
+/** Meshes an author built as the mature body, hidden unless the toggle is on. */
+const MATURE_ONLY_MESH =
+  /(nsfw|nude|naked|topless|explicit|genital|mature[_-]?body)/i
+
 function clampZoom(value: number): number {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : 1
   return Math.round(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, n)) * 100) / 100
@@ -65,7 +80,9 @@ function detectRenderer(): RendererInfo {
   return { webgl: true, renderer, software }
 }
 
-export default function Avatar({ state, config, onPatch, getMouthLevel }: AvatarProps) {
+export default function Avatar({
+  state, config, onPatch, matureVisual = false, onMatureVisualChange, getMouthLevel
+}: AvatarProps) {
   const stageRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const mouthElRef = useRef<HTMLSpanElement | null>(null)
@@ -81,10 +98,55 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
   const yawBaseRef = useRef(0)
   const poseBlendRef = useRef(0)
   const patchRef = useRef(onPatch)
+  const hiddenCoveringRef = useRef<Map<THREE.Mesh, boolean>>(new Map())
+  const matureOnlyRef = useRef<Set<THREE.Mesh>>(new Set())
+  const matureVisualRef = useRef(matureVisual)
   const [rendererInfo, setRendererInfo] = useState<RendererInfo | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [matureMeshCount, setMatureMeshCount] = useState(0)
+
+  const restoreCoveringMeshes = useCallback((): void => {
+    for (const [mesh, visible] of hiddenCoveringRef.current) mesh.visible = visible
+    hiddenCoveringRef.current.clear()
+  }, [])
+
+  const applyMatureVisual = useCallback((vrm: VRM | null, enabled: boolean): number => {
+    restoreCoveringMeshes()
+    if (!vrm) {
+      matureOnlyRef.current.clear()
+      setMatureMeshCount(0)
+      return 0
+    }
+    let count = 0
+    vrm.scene.traverse((object) => {
+      const mesh = object as THREE.Mesh
+      if (!mesh.isMesh) return
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      const tags = [mesh.name, ...materials.map((material) => material?.name ?? '')]
+        .filter(Boolean)
+        .join(' ')
+      if (MATURE_ONLY_MESH.test(tags)) {
+        matureOnlyRef.current.add(mesh)
+        mesh.visible = enabled
+        if (enabled) count += 1
+        return
+      }
+      if (!enabled) return
+      if (!COVERING_MESH.test(tags)) return
+      const wasVisible = mesh.visible
+      hiddenCoveringRef.current.set(mesh, wasVisible)
+      mesh.visible = false
+      if (wasVisible) count += 1
+    })
+    if (!enabled) {
+      // Keep author-built mature meshes hidden while the toggle is off.
+      for (const mesh of matureOnlyRef.current) mesh.visible = false
+    }
+    setMatureMeshCount(count)
+    return count
+  }, [restoreCoveringMeshes])
 
   useEffect(() => { stateRef.current = state }, [state])
   useEffect(() => { mouthReaderRef.current = getMouthLevel }, [getMouthLevel])
@@ -92,6 +154,11 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
   useEffect(() => {
     zoomRef.current = clampZoom(config.zoom)
   }, [config.zoom])
+
+  useEffect(() => {
+    matureVisualRef.current = matureVisual
+    applyMatureVisual(vrmRef.current, matureVisual)
+  }, [matureVisual, applyMatureVisual])
 
   const setZoom = (value: number): void => {
     patchRef.current({ zoom: clampZoom(value) })
@@ -276,6 +343,9 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
   // renderer filesystem access). Re-loads whenever the saved path changes.
   useEffect(() => {
     if (!config.vrmPath || !sceneRef.current) {
+      restoreCoveringMeshes()
+      matureOnlyRef.current.clear()
+      setMatureMeshCount(0)
       setLoaded(false)
       const previous = vrmRef.current
       if (previous && sceneRef.current) {
@@ -299,6 +369,7 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
 
         const existing = vrmRef.current
         if (existing) {
+          restoreCoveringMeshes()
           scene.remove(existing.scene)
           VRMUtils.deepDispose(existing.scene)
           vrmRef.current = null
@@ -322,6 +393,7 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
         if (vrm.lookAt && lookTargetRef.current) vrm.lookAt.target = lookTargetRef.current
         vrmRef.current = vrm
         poseBlendRef.current = 0
+        applyMatureVisual(vrm, matureVisualRef.current)
         setLoaded(true)
       } catch (error) {
         if (!cancelled) {
@@ -334,7 +406,7 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
     }
     void run()
     return () => { cancelled = true }
-  }, [config.vrmPath])
+  }, [config.vrmPath, applyMatureVisual])
 
   const pick = async (): Promise<void> => {
     try {
@@ -408,6 +480,16 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
             <option value="high">High (60 FPS)</option>
           </select>
         </label>
+        {config.vrmPath && onMatureVisualChange && (
+          <label className="checkbox" title="Show the model's author-built mature parts and hide separately modeled clothing. Local only.">
+            <input
+              type="checkbox"
+              checked={matureVisual}
+              onChange={(event) => onMatureVisualChange(event.target.checked)}
+            />
+            <span>Mature visual</span>
+          </label>
+        )}
         <div className="avatar-zoom" title="Scroll over the preview to zoom">
           <span className="avatar-zoom-label">Zoom</span>
           <button type="button" className="small" aria-label="Zoom out" onClick={() => setZoom(config.zoom - 0.1)}>−</button>
@@ -433,6 +515,11 @@ export default function Avatar({ state, config, onPatch, getMouthLevel }: Avatar
           {rendererInfo.software ? 'software renderer' : 'hardware renderer'} · {rendererInfo.renderer.slice(0, 42)}
         </small>}
         {loadError && <small className="banner banner--error">{loadError}</small>}
+        {matureVisual && loaded && rendererInfo?.webgl && matureMeshCount === 0 && (
+          <small className="muted">
+            Mature visual is on, but this VRM exposes no separately named clothing or mature meshes.
+          </small>
+        )}
         <small className="muted">Local file only · no upload · check the model's license</small>
       </div>
     </div>

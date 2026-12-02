@@ -86,6 +86,7 @@ export default function MobileChat({ kind, controls, mode }: Props) {
   const [characterId, setCharacterId] = useState<string | null>(null)
   const [ooc, setOoc] = useState(false)
   const [adultEnabled, setAdultEnabled] = useState(false)
+  const [adultVisual, setAdultVisual] = useState(false)
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -94,7 +95,8 @@ export default function MobileChat({ kind, controls, mode }: Props) {
   const [avatarConfig, setAvatarConfig] = useState<AvatarConfig>(DEFAULT_AVATAR)
   const [avatarState, setAvatarState] = useState<AvatarState>('idle')
   const [avatarFiles, setAvatarFiles] = useState<NativeAvatar[]>([])
-  const adultVrmName = vrmDisplayName(avatarConfig.vrmPath)
+  const adultVrmKey = vrmDisplayName(avatarConfig.vrmPath)
+  const [adultVrmName, setAdultVrmName] = useState(adultVrmKey)
 
   const modelRef = useRef(model)
   const partialRef = useRef('')
@@ -121,13 +123,33 @@ export default function MobileChat({ kind, controls, mode }: Props) {
 
   useEffect(() => {
     let alive = true
-    void window.api.adult.get(adultVrmName || null).then((enabled) => {
-      if (alive) setAdultEnabled(enabled)
+    if (!avatarConfig.vrmPath) {
+      setAdultVrmName('')
+      return () => { alive = false }
+    }
+    setAdultVrmName(adultVrmKey)
+    void window.api.avatar.getTitle(avatarConfig.vrmPath).then((title) => {
+      if (alive) setAdultVrmName(title || adultVrmKey)
+    }).catch(() => { /* keep the file name */ })
+    return () => { alive = false }
+  }, [avatarConfig.vrmPath, adultVrmKey])
+
+  useEffect(() => {
+    let alive = true
+    void Promise.all([
+      window.api.adult.get(adultVrmKey || null),
+      window.api.adult.getVisual(adultVrmKey || null)
+    ]).then(([enabled, visual]) => {
+      if (!alive) return
+      setAdultEnabled(enabled)
+      setAdultVisual(visual)
     }).catch(() => {
-      if (alive) setAdultEnabled(false)
+      if (!alive) return
+      setAdultEnabled(false)
+      setAdultVisual(false)
     })
     return () => { alive = false }
-  }, [adultVrmName])
+  }, [adultVrmKey])
 
   useEffect(() => {
     const notice = localStorage.getItem(AVATAR_MODE_NOTICE_KEY)
@@ -233,6 +255,15 @@ export default function MobileChat({ kind, controls, mode }: Props) {
     const next = { ...avatarConfig, ...patch, visible: true }
     setAvatarConfig(next)
     void window.api.avatar.setConfig(next).catch(report)
+  }
+
+  const toggleMatureVisual = (enabled: boolean): void => {
+    if (!adultVrmName) return
+    if (enabled && !window.confirm(
+      `Show mature visuals for ${adultVrmName}? This hides that VRM's separately modeled clothing and reveals any mature parts the model author built in. Only use a model whose license allows this. Everything stays on this phone.`
+    )) return
+    setAdultVisual(enabled)
+    void window.api.adult.setVisual(enabled, adultVrmKey).catch(report)
   }
 
   const openAvatar = (): void => {
@@ -490,7 +521,9 @@ export default function MobileChat({ kind, controls, mode }: Props) {
       <MobileAvatarPanel
         state={avatarState}
         config={avatarConfig}
+        matureVisual={adultVisual}
         onPatch={patchAvatar}
+        onMatureVisualChange={toggleMatureVisual}
         onOpen={openAvatar}
       />
 
@@ -546,10 +579,12 @@ export default function MobileChat({ kind, controls, mode }: Props) {
           type="button"
           className={`composer-chip ${adultEnabled ? 'active' : ''}`}
           onClick={() => {
-            const name = adultVrmName || null
+            const name = adultVrmKey || null
             if (adultEnabled) {
               setAdultEnabled(false)
+              setAdultVisual(false)
               void window.api.adult.set(false, name)
+              void window.api.adult.setVisual(false, name)
               return
             }
             if (!window.confirm(
@@ -562,6 +597,16 @@ export default function MobileChat({ kind, controls, mode }: Props) {
         >
           Adult{adultVrmName ? ` · ${adultVrmName}` : ''}
         </button>
+        {adultEnabled && (
+          <button
+            type="button"
+            className={`composer-chip ${adultVisual ? 'active' : ''}`}
+            onClick={() => toggleMatureVisual(!adultVisual)}
+            title="Show this VRM's mature body and hide its separately modeled clothing."
+          >
+            Visual
+          </button>
+        )}
         <textarea
           ref={textareaRef}
           className="composer-input"
@@ -750,6 +795,23 @@ export default function MobileChat({ kind, controls, mode }: Props) {
                       onChange={(event) => patchAvatar({ zoom: Number(event.target.value) })}
                     />
                   </div>
+
+                  {avatarConfig.vrmPath && (
+                    <div className="sheet-group">
+                      <h4>Mature visual</h4>
+                      <p className="sheet-hint">
+                        Hides only separately modeled clothing and reveals mature parts the VRM author built in.
+                        Local only and stored per VRM.
+                      </p>
+                      <button
+                        type="button"
+                        className={`sync-button ${adultVisual ? 'primary' : ''}`}
+                        onClick={() => toggleMatureVisual(!adultVisual)}
+                      >
+                        {adultVisual ? 'Mature visual on' : 'Mature visual off'}
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
 

@@ -112,6 +112,8 @@ declare global {
       adult: {
         get(name?: string | null): Promise<boolean>
         set(enabled: boolean, name?: string | null): Promise<void>
+        getVisual(name?: string | null): Promise<boolean>
+        setVisual(enabled: boolean, name?: string | null): Promise<void>
       }
       system: {
         shortcutStatus(): Promise<boolean>
@@ -144,6 +146,7 @@ declare global {
         setConfig(config: AvatarConfig): Promise<void>
         pickVrm(): Promise<VrmFileInfo | null>
         readVrm(path: string): Promise<VrmFileInfo>
+        getTitle(path: string | null): Promise<string>
       }
       store: {
         listConversations(kind?: ConversationKind, includeArchived?: boolean): Promise<Conversation[]>

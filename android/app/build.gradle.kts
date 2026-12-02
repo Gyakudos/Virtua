@@ -25,8 +25,8 @@ android {
         applicationId = "com.virtua.nativeandroid"
         minSdk = 24
         targetSdk = 36
-        versionCode = 15009
-        versionName = "000.015.009.2026"
+        versionCode = 15010
+        versionName = "000.015.010.2026"
 
         ndk {
             // llama-android 0.1.1 ships arm64-v8a native libraries only.

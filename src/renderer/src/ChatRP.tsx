@@ -82,6 +82,7 @@ export default function ChatRP() {
   const [streaming, setStreaming] = useState(false)
   const [ooc, setOoc] = useState(false)
   const [adultEnabled, setAdultEnabled] = useState(false)
+  const [adultVisual, setAdultVisual] = useState(false)
   const [alwaysOnTop, setAlwaysOnTop] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
   const [showAvatar, setShowAvatar] = useState(true)
@@ -89,7 +90,9 @@ export default function ChatRP() {
     visible: true, quality: 'low', vrmPath: null, zoom: 1
   })
   const [avatarState, setAvatarState] = useState<AvatarState>('idle')
-  const adultVrmName = vrmDisplayName(avatarConfig.vrmPath)
+  const adultVrmPath = draft?.avatarPath || avatarConfig.vrmPath
+  const adultVrmKey = vrmDisplayName(adultVrmPath)
+  const [adultVrmName, setAdultVrmName] = useState(adultVrmKey)
   const [error, setError] = useState<string | null>(null)
 
   const requestIdRef = useRef<string | null>(null)
@@ -123,13 +126,33 @@ export default function ChatRP() {
 
   useEffect(() => {
     let alive = true
-    void window.api.adult.get(adultVrmName || null).then((enabled) => {
-      if (alive) setAdultEnabled(enabled)
+    if (!adultVrmPath) {
+      setAdultVrmName('')
+      return () => { alive = false }
+    }
+    setAdultVrmName(adultVrmKey)
+    void window.api.avatar.getTitle(adultVrmPath).then((title) => {
+      if (alive) setAdultVrmName(title || adultVrmKey)
+    }).catch(() => { /* keep the file name */ })
+    return () => { alive = false }
+  }, [adultVrmPath, adultVrmKey])
+
+  useEffect(() => {
+    let alive = true
+    void Promise.all([
+      window.api.adult.get(adultVrmKey || null),
+      window.api.adult.getVisual(adultVrmKey || null)
+    ]).then(([enabled, visual]) => {
+      if (!alive) return
+      setAdultEnabled(enabled)
+      setAdultVisual(visual)
     }).catch(() => {
-      if (alive) setAdultEnabled(false)
+      if (!alive) return
+      setAdultEnabled(false)
+      setAdultVisual(false)
     })
     return () => { alive = false }
-  }, [adultVrmName])
+  }, [adultVrmKey])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -298,6 +321,15 @@ export default function ChatRP() {
     void window.api.avatar.setConfig(next)
   }
 
+  const toggleMatureVisual = (enabled: boolean): void => {
+    if (!adultVrmName) return
+    if (enabled && !window.confirm(
+      `Show mature visuals for ${adultVrmName}? This hides that VRM's separately modeled clothing and reveals any mature parts the model author built in. Only use a model whose license allows this. Everything stays local.`
+    )) return
+    setAdultVisual(enabled)
+    void window.api.adult.setVisual(enabled, adultVrmKey)
+  }
+
   const renderBody = (content: string): ReactNode => {
     if (content.startsWith('*') && content.endsWith('*') && content.length > 2) {
       return <em>{content.slice(1, -1)}</em>
@@ -354,7 +386,11 @@ export default function ChatRP() {
                 `Enable Adult mode${adultVrmName ? ` for ${adultVrmName}` : ''}? This allows mature fictional roleplay between consenting adult characters. No minors, coercion, or real-person impersonation. You can turn it off any time.`
               )) return
               setAdultEnabled(enabled)
-              void window.api.adult.set(enabled, adultVrmName || null)
+              void window.api.adult.set(enabled, adultVrmKey || null)
+              if (!enabled) {
+                setAdultVisual(false)
+                void window.api.adult.setVisual(false, adultVrmKey || null)
+              }
             }}
           />
           <span>Adult{adultVrmName ? ` · ${adultVrmName}` : ''}</span>
@@ -492,6 +528,8 @@ export default function ChatRP() {
               state={avatarState}
               config={{ ...avatarConfig, visible: true, vrmPath: draft?.avatarPath || avatarConfig.vrmPath }}
               onPatch={patchAvatar}
+              matureVisual={adultVisual}
+              onMatureVisualChange={toggleMatureVisual}
             />
           </aside>
         )}

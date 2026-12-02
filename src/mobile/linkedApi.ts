@@ -37,9 +37,15 @@ interface ActiveCall {
   handlers: Record<string, (value: unknown) => void>
 }
 
+function isTailscaleHost(lower: string): boolean {
+  if (lower.endsWith('.ts.net')) return true
+  const bare = lower.startsWith('[') && lower.endsWith(']') ? lower.slice(1, -1) : lower
+  return bare.startsWith('fd7a:115c:a1e0:')
+}
+
 export function isLocalHost(host: string): boolean {
   const lower = host.toLowerCase()
-  if (lower === 'localhost' || lower === '::1' || lower.endsWith('.local') || lower.endsWith('.ts.net')) return true
+  if (lower === 'localhost' || lower === '::1' || lower.endsWith('.local') || isTailscaleHost(lower)) return true
   const octets = lower.split('.').map(Number)
   if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false
   const [a, b] = octets

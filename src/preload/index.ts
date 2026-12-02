@@ -258,7 +258,9 @@ const api = {
 
   adult: {
     get: (name?: string | null): Promise<boolean> => ipcRenderer.invoke('adult:get', name),
-    set: (enabled: boolean, name?: string | null): Promise<void> => ipcRenderer.invoke('adult:set', enabled, name)
+    set: (enabled: boolean, name?: string | null): Promise<void> => ipcRenderer.invoke('adult:set', enabled, name),
+    getVisual: (name?: string | null): Promise<boolean> => ipcRenderer.invoke('adult:getVisual', name),
+    setVisual: (enabled: boolean, name?: string | null): Promise<void> => ipcRenderer.invoke('adult:setVisual', enabled, name)
   },
 
   system: {
@@ -296,7 +298,8 @@ const api = {
     getConfig: (): Promise<AvatarConfig> => ipcRenderer.invoke('avatar:getConfig'),
     setConfig: (config: AvatarConfig): Promise<void> => ipcRenderer.invoke('avatar:setConfig', config),
     pickVrm: (): Promise<VrmFileInfo | null> => ipcRenderer.invoke('avatar:pickVrm'),
-    readVrm: (path: string): Promise<VrmFileInfo> => ipcRenderer.invoke('avatar:readVrm', path)
+    readVrm: (path: string): Promise<VrmFileInfo> => ipcRenderer.invoke('avatar:readVrm', path),
+    getTitle: (path: string | null): Promise<string> => ipcRenderer.invoke('avatar:title', path)
   },
 
   store: {

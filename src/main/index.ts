@@ -2,7 +2,10 @@ import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
 import type { WebContents } from 'electron'
 import { join } from 'node:path'
 import { BUILD_VERSION } from '../shared/version'
-import { ADULT_MODE_KEY, ADULT_VRM_KEY, adultVrmEnabled, setAdultVrmEnabled } from '../shared/adult'
+import {
+  ADULT_MODE_KEY, ADULT_VISUAL_KEY, ADULT_VRM_KEY, adultVrmEnabled, adultVisualEnabled,
+  setAdultVrmEnabled, setAdultVisualEnabled
+} from '../shared/adult'
 import type {
   AgentMessage, AvatarConfig, ChatRequest, ConnectorKind, ConnectorRunRequest, ConversationKind, DevRunRequest,
   PendingApproval, Persona, Character, RagResult, VoiceConfig
@@ -304,6 +307,12 @@ function registerIpc(): void {
     if (name) store.setSetting(ADULT_VRM_KEY, setAdultVrmEnabled(store.getSetting(ADULT_VRM_KEY), name, enabled))
     else store.setSetting(ADULT_MODE_KEY, String(enabled))
   })
+  ipcMain.handle('adult:getVisual', (_event, name?: string | null) => name
+    ? adultVisualEnabled(store.getSetting(ADULT_VISUAL_KEY), name)
+    : false)
+  ipcMain.handle('adult:setVisual', (_event, enabled: boolean, name?: string | null) => {
+    if (name) store.setSetting(ADULT_VISUAL_KEY, setAdultVisualEnabled(store.getSetting(ADULT_VISUAL_KEY), name, enabled))
+  })
 
   ipcMain.handle('dev:listRepos', () => dev.listRepos())
   ipcMain.handle('dev:gitStatus', (_event, repoPath: string) => dev.gitStatus(repoPath))
@@ -445,6 +454,7 @@ function registerIpc(): void {
   ipcMain.handle('avatar:setConfig', (_event, config: AvatarConfig) => avatar.setAvatarConfig(config))
   ipcMain.handle('avatar:pickVrm', () => avatar.pickVrm())
   ipcMain.handle('avatar:readVrm', (_event, path: string) => avatar.readVrm(path))
+  ipcMain.handle('avatar:title', (_event, path: string | null) => avatar.getVrmTitle(path))
 
   ipcMain.handle('window:openRP', () => openChatRP())
   ipcMain.handle('window:minimizeRP', () => rpWindow?.minimize())

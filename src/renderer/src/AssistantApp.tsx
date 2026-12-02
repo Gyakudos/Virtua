@@ -89,6 +89,7 @@ export default function AssistantApp() {
   const [useStream, setUseStream] = useState(true)
   const [agentMode, setAgentMode] = useState(false)
   const [adultEnabled, setAdultEnabled] = useState(false)
+  const [adultVisual, setAdultVisual] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -143,7 +144,8 @@ export default function AssistantApp() {
     visible: false, quality: 'low', vrmPath: null, zoom: 1
   })
   const [avatarState, setAvatarState] = useState<AvatarState>('idle')
-  const adultVrmName = vrmDisplayName(avatarConfig.vrmPath)
+  const adultVrmKey = vrmDisplayName(avatarConfig.vrmPath)
+  const [adultVrmName, setAdultVrmName] = useState(adultVrmKey)
   const [shortcutPresent, setShortcutPresent] = useState(false)
   const [hotkeyBound, setHotkeyBound] = useState(false)
   const [hotkeyName, setHotkeyName] = useState('')
@@ -260,6 +262,15 @@ export default function AssistantApp() {
     })
   }
 
+  const toggleMatureVisual = (enabled: boolean): void => {
+    if (!adultVrmName) return
+    if (enabled && !window.confirm(
+      `Show mature visuals for ${adultVrmName}? This hides that VRM's separately modeled clothing and reveals any mature parts the model author built in. Only use a model whose license allows this. Everything stays local.`
+    )) return
+    setAdultVisual(enabled)
+    void window.api.adult.setVisual(enabled, adultVrmKey)
+  }
+
   const refresh = useCallback(async () => {
     try {
       const [appVersion, ollamaHealth, people] = await Promise.all([
@@ -293,13 +304,33 @@ export default function AssistantApp() {
 
   useEffect(() => {
     let alive = true
-    void window.api.adult.get(adultVrmName || null).then((enabled) => {
-      if (alive) setAdultEnabled(enabled)
+    if (!avatarConfig.vrmPath) {
+      setAdultVrmName('')
+      return () => { alive = false }
+    }
+    setAdultVrmName(adultVrmKey)
+    void window.api.avatar.getTitle(avatarConfig.vrmPath).then((title) => {
+      if (alive) setAdultVrmName(title || adultVrmKey)
+    }).catch(() => { /* keep the file name */ })
+    return () => { alive = false }
+  }, [avatarConfig.vrmPath, adultVrmKey])
+
+  useEffect(() => {
+    let alive = true
+    void Promise.all([
+      window.api.adult.get(adultVrmKey || null),
+      window.api.adult.getVisual(adultVrmKey || null)
+    ]).then(([enabled, visual]) => {
+      if (!alive) return
+      setAdultEnabled(enabled)
+      setAdultVisual(visual)
     }).catch(() => {
-      if (alive) setAdultEnabled(false)
+      if (!alive) return
+      setAdultEnabled(false)
+      setAdultVisual(false)
     })
     return () => { alive = false }
-  }, [adultVrmName])
+  }, [adultVrmKey])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -1205,7 +1236,11 @@ export default function AssistantApp() {
                   `Enable Adult mode${adultVrmName ? ` for ${adultVrmName}` : ''}? This allows mature fictional roleplay between consenting adult characters. No minors, coercion, or real-person impersonation. You can turn it off any time.`
                 )) return
                 setAdultEnabled(enabled)
-                void window.api.adult.set(enabled, adultVrmName || null)
+                void window.api.adult.set(enabled, adultVrmKey || null)
+                if (!enabled) {
+                  setAdultVisual(false)
+                  void window.api.adult.setVisual(false, adultVrmKey || null)
+                }
               }}
             />
             <span>Adult{adultVrmName ? ` · ${adultVrmName}` : ''}</span>
@@ -1336,7 +1371,7 @@ export default function AssistantApp() {
           <div className="data-drawer sync-drawer">
             <div className="data-tabs">
               <strong>Port to Android</strong>
-              <small className="muted">local LAN bridge · opt-in only</small>
+                <small className="muted">local LAN/Tailscale bridge · opt-in only</small>
               <span className="spacer" />
               <button type="button" className="small" onClick={() => void loadSystem()}>Refresh</button>
               <button type="button" className="icon" onClick={() => setShowSync(false)}>×</button>
@@ -1381,7 +1416,7 @@ export default function AssistantApp() {
                       </button>
                     </div>
                   </div>
-                  <small className="muted">The QR contains only your LAN address and the local pairing token. Pair New rotates that token so older QR codes stop working. No cloud service is involved.</small>
+                  <small className="muted">The QR contains only your local network or Tailscale address and the pairing token. Pair New rotates that token so older QR codes stop working. No cloud service is involved.</small>
                 </div>
               </div>
 
@@ -1961,7 +1996,14 @@ export default function AssistantApp() {
         </main>
         {avatarConfig.visible && (
           <aside className="avatar-dock">
-            <Avatar state={avatarState} config={avatarConfig} onPatch={patchAvatar} getMouthLevel={() => mouthLevelRef.current} />
+            <Avatar
+              state={avatarState}
+              config={avatarConfig}
+              onPatch={patchAvatar}
+              matureVisual={adultVisual}
+              onMatureVisualChange={toggleMatureVisual}
+              getMouthLevel={() => mouthLevelRef.current}
+            />
           </aside>
         )}
         </div>

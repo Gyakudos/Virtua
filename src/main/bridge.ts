@@ -50,11 +50,20 @@ export function rotatePairingToken(): string {
   return token
 }
 
+function isTailscaleAddress(address: string): boolean {
+  if (address.toLowerCase().startsWith('fd7a:115c:a1e0:')) return true
+  const octets = address.split('.').map(Number)
+  return octets.length === 4 && octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127
+}
+
 function lanAddresses(): string[] {
   const addresses: string[] = []
   for (const list of Object.values(networkInterfaces())) {
     for (const item of list ?? []) {
       if (item.family === 'IPv4' && !item.internal) addresses.push(item.address)
+      if (item.family === 'IPv6' && !item.internal && isTailscaleAddress(item.address)) {
+        addresses.push(`[${item.address.split('%')[0]}]`)
+      }
     }
   }
   return Array.from(new Set(addresses))
@@ -166,7 +175,7 @@ export function bridgeStatus(): BridgeStatus {
 export async function pairingQr(token = pairingToken()): Promise<PairingQr> {
   const config = bridgeConfig()
   const lanUrl = config.urls.find((url) => !url.startsWith('http://127.0.0.1'))
-  if (!lanUrl) throw new Error('Turn on LAN bridging before showing the pairing QR.')
+  if (!lanUrl) throw new Error('Turn on LAN bridging or connect Tailscale before showing the pairing QR.')
   const parsed = new URL(lanUrl)
 
   const payload = new URL('virtua://pair')
