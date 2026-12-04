@@ -23,6 +23,7 @@ import type {
   ScreenSourceInfo,
   SpokenAudio,
   StoredMessage,
+  TailscaleStatus,
   Task,
   ToolActivity,
   ToolAuditEntry,
@@ -102,7 +103,7 @@ export default function AssistantApp() {
   const [showSync, setShowSync] = useState(false)
   const [pairQr, setPairQr] = useState<PairingQr | null>(null)
   const [syncBusy, setSyncBusy] = useState(false)
-  const [dataTab, setDataTab] = useState<'tasks' | 'notes' | 'reminders' | 'calendar' | 'voice' | 'audit' | 'system'>('tasks')
+  const [dataTab, setDataTab] = useState<'tasks' | 'notes' | 'reminders' | 'calendar' | 'voice' | 'audit' | 'system' | 'tailscale'>('tasks')
   const [notes, setNotes] = useState<Note[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [reminders, setReminders] = useState<Reminder[]>([])
@@ -153,6 +154,8 @@ export default function AssistantApp() {
   const [systemMessage, setSystemMessage] = useState('')
   const [bridge, setBridge] = useState<BridgeStatus | null>(null)
   const [devices, setDevices] = useState<TrustedDevice[]>([])
+  const [tailscale, setTailscale] = useState<TailscaleStatus | null>(null)
+  const [tailscaleBusy, setTailscaleBusy] = useState(false)
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
   const [updateBusy, setUpdateBusy] = useState(false)
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([])
@@ -254,6 +257,14 @@ export default function AssistantApp() {
     document.body.classList.toggle('theme-light', currentTheme === 'light')
   }, [])
 
+  const loadTailscale = useCallback(async () => {
+    try {
+      setTailscale(await window.api.tailscale.status())
+    } catch (cause) {
+      setSystemMessage(cause instanceof Error ? cause.message : String(cause))
+    }
+  }, [])
+
   const patchAvatar = (patch: Partial<AvatarConfig>): void => {
     setAvatarConfigState((previous) => {
       const next = { ...previous, ...patch }
@@ -342,9 +353,14 @@ export default function AssistantApp() {
 
   useEffect(() => {
     if (showData && dataTab === 'system') void loadSystem()
+    if (showData && dataTab === 'tailscale') void loadTailscale()
     if (showData && dataTab === 'calendar') void loadCalendar()
     if (showData && dataTab === 'voice') void loadVoice()
-  }, [showData, dataTab, loadSystem, loadCalendar, loadVoice])
+  }, [showData, dataTab, loadSystem, loadTailscale, loadCalendar, loadVoice])
+
+  useEffect(() => {
+    if (showSync) void loadTailscale()
+  }, [showSync, loadTailscale])
 
   useEffect(() => {
     if (!streaming) {
@@ -419,6 +435,34 @@ export default function AssistantApp() {
     if (!updateInfo) return
     try {
       await window.api.update.open(updateInfo.url)
+    } catch (cause) { systemError(cause) }
+  }
+
+  const refreshTailscale = async (): Promise<void> => {
+    setTailscaleBusy(true)
+    await loadTailscale()
+    setTailscaleBusy(false)
+  }
+
+  const runTailscaleAction = async (action: 'signIn' | 'openApp'): Promise<void> => {
+    setTailscaleBusy(true)
+    try {
+      const result = await window.api.tailscale[action]()
+      setSystemMessage(result.message)
+      if (action === 'signIn') {
+        window.setTimeout(() => { void loadTailscale() }, 2500)
+      }
+    } catch (cause) {
+      systemError(cause)
+    } finally {
+      setTailscaleBusy(false)
+    }
+  }
+
+  const copyText = async (value: string, label: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setSystemMessage(`${label} copied.`)
     } catch (cause) { systemError(cause) }
   }
 
@@ -1252,6 +1296,7 @@ export default function AssistantApp() {
           <button type="button" className="small" onClick={() => setShowKnowledge((value) => !value)}>Knowledge</button>
           <button type="button" className="small" onClick={() => setShowData((value) => !value)}>Data</button>
           <button type="button" className="small primary" onClick={() => setShowSync((value) => !value)}>Port</button>
+          <button type="button" className="small" onClick={() => { setShowData(true); setDataTab('tailscale') }}>Tailscale</button>
           <button type="button" className="small" onClick={() => void exportChat()}>Export</button>
           <button type="button" className="small" onClick={() => { setShowData(true); setDataTab('calendar') }}>Calendar</button>
           <button type="button" className="small" onClick={() => { setShowData(true); setDataTab('voice') }}>Voice</button>
@@ -1371,7 +1416,7 @@ export default function AssistantApp() {
           <div className="data-drawer sync-drawer">
             <div className="data-tabs">
               <strong>Port to Android</strong>
-                <small className="muted">local LAN/Tailscale bridge · opt-in only</small>
+              <small className="muted">local LAN/Tailscale bridge · opt-in only</small>
               <span className="spacer" />
               <button type="button" className="small" onClick={() => void loadSystem()}>Refresh</button>
               <button type="button" className="icon" onClick={() => setShowSync(false)}>×</button>
@@ -1417,6 +1462,12 @@ export default function AssistantApp() {
                     </div>
                   </div>
                   <small className="muted">The QR contains only your local network or Tailscale address and the pairing token. Pair New rotates that token so older QR codes stop working. No cloud service is involved.</small>
+                  {tailscale?.running && (
+                    <small className="muted">
+                      Tailscale · {tailscale.account ?? tailscale.hostName ?? 'connected'}
+                      {tailscale.ipv4 ? ` · ${tailscale.ipv4}` : ''}
+                    </small>
+                  )}
                 </div>
               </div>
 
@@ -1692,7 +1743,7 @@ export default function AssistantApp() {
         {showData && (
           <div className="data-drawer">
             <div className="data-tabs">
-              {(['tasks', 'notes', 'reminders', 'calendar', 'voice', 'audit', 'system'] as const).map((tab) => (
+              {(['tasks', 'notes', 'reminders', 'calendar', 'voice', 'audit', 'system', 'tailscale'] as const).map((tab) => (
                 <button key={tab} type="button" className={dataTab === tab ? 'tab tab--active' : 'tab'} onClick={() => setDataTab(tab)}>
                   {tab}
                 </button>
@@ -1955,6 +2006,87 @@ export default function AssistantApp() {
                 </div>
                 {systemMessage && <div className="banner">{systemMessage}</div>}
                 <small className="muted">Tray icon: right-click to show the assistant, open ChatRP, or quit. Reminders fire as local OS notifications within 5 minutes of their time.</small>
+              </div>
+            )}
+
+            {dataTab === 'tailscale' && (
+              <div className="data-body system-body">
+                <div className="data-row">
+                  <div>
+                    <strong>Tailscale account</strong>
+                    <small>
+                      {!tailscale
+                        ? 'Checking the local Tailscale app…'
+                        : tailscale.available
+                          ? `${tailscale.running ? 'Connected' : tailscale.backendState}${tailscale.account ? ` · ${tailscale.account}` : ''}${tailscale.tailnet ? ` · ${tailscale.tailnet}` : ''}`
+                          : tailscale.installed
+                            ? (tailscale.error ?? 'Tailscale is installed but its local service did not answer.')
+                            : 'Tailscale is not installed on this PC.'}
+                      {tailscale?.error && tailscale.available && <><br /><span className="muted">{tailscale.error}</span></>}
+                    </small>
+                  </div>
+                  <div className="row-actions">
+                    <button type="button" className="small" disabled={tailscaleBusy} onClick={() => void refreshTailscale()}>
+                      {tailscaleBusy ? 'Checking…' : 'Refresh'}
+                    </button>
+                    <button type="button" className="small" onClick={() => void runTailscaleAction('openApp')}>
+                      Open Tailscale
+                    </button>
+                    {tailscale?.installed && !tailscale.running && (
+                      <button type="button" className="small primary" onClick={() => void runTailscaleAction('signIn')}>
+                        Sign in
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {tailscale?.available && (
+                  <>
+                    <div className="data-row">
+                      <div>
+                        <strong>This device</strong>
+                        <small>
+                          {tailscale.hostName ?? 'Windows PC'}
+                          {tailscale.dnsName ? ` · ${tailscale.dnsName}` : ''}
+                          {tailscale.version ? ` · Tailscale ${tailscale.version}` : ''}
+                        </small>
+                      </div>
+                    </div>
+                    <div className="data-row">
+                      <div>
+                        <strong>Tailnet addresses</strong>
+                        <small>
+                          {tailscale.magicDnsSuffix ? `MagicDNS · ${tailscale.magicDnsSuffix}` : 'MagicDNS suffix unavailable'}
+                          <br />IPv4 <code>{tailscale.ipv4 ?? 'not assigned'}</code> · IPv6 <code>{tailscale.ipv6 ?? 'not assigned'}</code>
+                        </small>
+                      </div>
+                    </div>
+                    {tailscale.bridgeUrl && (
+                      <div className="data-row">
+                        <div>
+                          <strong>Phone bridge address</strong>
+                          <small>
+                            <code>{tailscale.bridgeUrl}</code>
+                            {bridge?.bindLan ? ' · LAN bridging is on' : ' · turn on LAN on to accept phone connections'}
+                          </small>
+                        </div>
+                        <div className="row-actions">
+                          <button type="button" className="small" onClick={() => void copyText(tailscale.bridgeUrl ?? '', 'Bridge address')}>
+                            Copy
+                          </button>
+                          <button type="button" className="small" onClick={() => setShowSync(true)}>Port</button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <small className="muted">
+                  Tailscale status comes from the local Tailscale app on this PC. Sign-in opens Tailscale only when you click it.
+                  On the phone, install the Tailscale app, sign in to the same tailnet, then pair over the <code>100.x</code> or
+                  <code> *.ts.net</code> address. The Virtua bridge stays opt-in and local — no cloud relay.
+                </small>
+                {systemMessage && <div className="banner">{systemMessage}</div>}
               </div>
             )}
           </div>

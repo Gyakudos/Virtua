@@ -42,6 +42,8 @@ import type {
   StreamDonePayload,
   StreamErrorPayload,
   StreamHandlers,
+  TailscaleAction,
+  TailscaleStatus,
   Task,
   ToolActivity,
   TrustedDevice,
@@ -78,6 +80,12 @@ const api = {
       ipcRenderer.invoke('bridge:revokeDevice', id),
     allowDevice: (id: string): Promise<BridgeStatus> =>
       ipcRenderer.invoke('bridge:allowDevice', id)
+  },
+
+  tailscale: {
+    status: (): Promise<TailscaleStatus> => ipcRenderer.invoke('tailscale:status'),
+    signIn: (): Promise<TailscaleAction> => ipcRenderer.invoke('tailscale:signIn'),
+    openApp: (): Promise<TailscaleAction> => ipcRenderer.invoke('tailscale:openApp')
   },
 
   health: (): Promise<OllamaHealth> => ipcRenderer.invoke('ollama:health'),

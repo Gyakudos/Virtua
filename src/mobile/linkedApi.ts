@@ -1,4 +1,5 @@
 import { decodeValue, encodeValue, extractHandlers } from '../shared/bridgeCodec'
+import { isTailscaleHost } from '../shared/tailscale'
 import { createApiProxy } from './apiContract'
 
 const URL_KEY = 'virtua.link.url'
@@ -35,12 +36,6 @@ interface PendingCall {
 
 interface ActiveCall {
   handlers: Record<string, (value: unknown) => void>
-}
-
-function isTailscaleHost(lower: string): boolean {
-  if (lower.endsWith('.ts.net')) return true
-  const bare = lower.startsWith('[') && lower.endsWith(']') ? lower.slice(1, -1) : lower
-  return bare.startsWith('fd7a:115c:a1e0:')
 }
 
 export function isLocalHost(host: string): boolean {

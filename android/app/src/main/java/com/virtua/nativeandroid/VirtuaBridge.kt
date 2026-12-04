@@ -27,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.NetworkInterface
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
@@ -108,6 +109,8 @@ class VirtuaBridge(
             "exportBundleToSaf" -> launchOnMain {
                 activity.launchExport(callbackId, args.optString("json"))
             }
+            "tailscaleInfo" -> tailscaleInfo()
+            "openTailscale" -> launchOnMain { openTailscaleApp() }
             else -> throw IllegalArgumentException("Unknown native method: $method")
         }
 
@@ -163,6 +166,64 @@ class VirtuaBridge(
                             .put("size", file.length()),
                     )
                 }
+        }
+    }
+
+    /** Report the local Tailscale app and addresses without contacting any service. */
+    private fun tailscaleInfo(): JSONObject {
+        val installed = runCatching {
+            activity.packageManager.getPackageInfo("com.tailscale.ipn", 0)
+        }.isSuccess
+        var ipv4: String? = null
+        var ipv6: String? = null
+        runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
+                if (!nif.isUp) continue
+                for (address in nif.inetAddresses) {
+                    val host = address.hostAddress?.substringBefore('%') ?: continue
+                    if (ipv4 == null && isTailscaleIpv4(host)) ipv4 = host
+                    if (ipv6 == null && host.startsWith("fd7a:115c:a1e0:", ignoreCase = true)) {
+                        ipv6 = host
+                    }
+                }
+            }
+        }
+        return JSONObject()
+            .put("installed", installed)
+            .put("connected", ipv4 != null || ipv6 != null)
+            .put("ipv4", ipv4 ?: JSONObject.NULL)
+            .put("ipv6", ipv6 ?: JSONObject.NULL)
+    }
+
+    private fun isTailscaleIpv4(host: String): Boolean {
+        val parts = host.split(".")
+        if (parts.size != 4) return false
+        val first = parts[0].toIntOrNull() ?: return false
+        val second = parts[1].toIntOrNull() ?: return false
+        return first == 100 && second in 64..127
+    }
+
+    private fun openTailscaleApp() {
+        val launch = activity.packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(launch)
+            return
+        }
+        val market = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("market://details?id=com.tailscale.ipn"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            activity.startActivity(market)
+        } catch (_: Exception) {
+            val web = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://tailscale.com/download/android"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(web)
         }
     }
 

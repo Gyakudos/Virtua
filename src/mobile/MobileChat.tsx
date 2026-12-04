@@ -136,19 +136,26 @@ export default function MobileChat({ kind, controls, mode }: Props) {
 
   useEffect(() => {
     let alive = true
-    void Promise.all([
-      window.api.adult.get(adultVrmKey || null),
-      window.api.adult.getVisual(adultVrmKey || null)
-    ]).then(([enabled, visual]) => {
-      if (!alive) return
-      setAdultEnabled(enabled)
-      setAdultVisual(visual)
-    }).catch(() => {
-      if (!alive) return
-      setAdultEnabled(false)
-      setAdultVisual(false)
-    })
-    return () => { alive = false }
+    const loadAdultMode = (): void => {
+      void Promise.all([
+        window.api.adult.get(adultVrmKey || null),
+        window.api.adult.getVisual(adultVrmKey || null)
+      ]).then(([enabled, visual]) => {
+        if (!alive) return
+        setAdultEnabled(enabled)
+        setAdultVisual(enabled && visual)
+      }).catch(() => {
+        if (!alive) return
+        setAdultEnabled(false)
+        setAdultVisual(false)
+      })
+    }
+    loadAdultMode()
+    window.addEventListener('virtua-adult-changed', loadAdultMode)
+    return () => {
+      alive = false
+      window.removeEventListener('virtua-adult-changed', loadAdultMode)
+    }
   }, [adultVrmKey])
 
   useEffect(() => {
@@ -419,7 +426,7 @@ export default function MobileChat({ kind, controls, mode }: Props) {
     const text = input.trim()
     if (!text || streaming || busy) return
     if (!model) {
-      setNotice('Choose a model first, or import a GGUF in Setup.')
+      setNotice('Choose a model first, or import a GGUF in Settings.')
       setSheet('model')
       return
     }
@@ -535,7 +542,7 @@ export default function MobileChat({ kind, controls, mode }: Props) {
             <p>
               {kind === 'rp'
                 ? 'Pick a character from Chats, then say hello. Everything stays on this phone unless you link a desktop.'
-                : 'Messages are stored locally. Choose a GGUF in Setup or link your desktop to use its models.'}
+                : 'Messages are stored locally. Choose a GGUF in Settings or link your desktop to use its models.'}
             </p>
           </div>
         ) : (
@@ -573,38 +580,6 @@ export default function MobileChat({ kind, controls, mode }: Props) {
             title="Speak out of character"
           >
             OOC
-          </button>
-        )}
-        <button
-          type="button"
-          className={`composer-chip ${adultEnabled ? 'active' : ''}`}
-          onClick={() => {
-            const name = adultVrmKey || null
-            if (adultEnabled) {
-              setAdultEnabled(false)
-              setAdultVisual(false)
-              void window.api.adult.set(false, name)
-              void window.api.adult.setVisual(false, name)
-              return
-            }
-            if (!window.confirm(
-              `Enable Adult mode${adultVrmName ? ` for ${adultVrmName}` : ''}? This allows mature fictional roleplay between consenting adult characters. No minors, coercion, or real-person impersonation. You can turn it off any time.`
-            )) return
-            setAdultEnabled(true)
-            void window.api.adult.set(true, name)
-          }}
-          title="Opt-in adult fictional roleplay. Off by default."
-        >
-          Adult{adultVrmName ? ` · ${adultVrmName}` : ''}
-        </button>
-        {adultEnabled && (
-          <button
-            type="button"
-            className={`composer-chip ${adultVisual ? 'active' : ''}`}
-            onClick={() => toggleMatureVisual(!adultVisual)}
-            title="Show this VRM's mature body and hide its separately modeled clothing."
-          >
-            Visual
           </button>
         )}
         <textarea
@@ -862,7 +837,7 @@ export default function MobileChat({ kind, controls, mode }: Props) {
                       {busy ? 'Importing…' : 'Import GGUF from phone'}
                     </button>
                   ) : (
-                    <p className="sheet-hint">Models come from the linked desktop. Open Setup to change the connection.</p>
+                    <p className="sheet-hint">Models come from the linked desktop. Open Settings to change the connection.</p>
                   )}
                 </>
               )}

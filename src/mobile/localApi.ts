@@ -1,7 +1,7 @@
 import type {
   AvatarConfig, BackupPayload, BackupSummary, BridgeStatus, CalendarImportResult,
   ChatRequest, OllamaHealth, OllamaModel, RagSource, SpokenAudio, StreamHandlers,
-  UpdateInfo, VrmFileInfo, VoiceConfig, VoiceStatus
+  TailscaleAction, TailscaleStatus, UpdateInfo, VrmFileInfo, VoiceConfig, VoiceStatus
 } from '../shared/types'
 import { ADULT_MODE_KEY, ADULT_VISUAL_KEY, ADULT_VRM_KEY, adultVrmEnabled, adultVisualEnabled,
   setAdultVrmEnabled, setAdultVisualEnabled } from '../shared/adult'
@@ -92,6 +92,45 @@ function bridgeStatus(): BridgeStatus {
     desktopConnected: false,
     phoneConnected: false,
     devices: []
+  }
+}
+
+interface NativeTailscaleInfo {
+  installed?: boolean
+  connected?: boolean
+  ipv4?: string | null
+  ipv6?: string | null
+}
+
+async function phoneTailscaleStatus(): Promise<TailscaleStatus> {
+  let info: NativeTailscaleInfo = {}
+  try {
+    info = await callNative<NativeTailscaleInfo>('tailscaleInfo')
+  } catch {
+    // Browser preview or a build without the native bridge.
+  }
+  const installed = info.installed === true
+  const connected = info.connected === true
+  return {
+    available: installed,
+    installed,
+    running: connected,
+    backendState: connected ? 'Running' : installed ? 'Disconnected' : 'Not installed',
+    account: null,
+    displayName: null,
+    tailnet: null,
+    magicDnsSuffix: null,
+    hostName: 'Android phone',
+    dnsName: null,
+    ipv4: info.ipv4 ?? null,
+    ipv6: info.ipv6 ?? null,
+    version: null,
+    bridgeUrl: null,
+    error: connected
+      ? null
+      : installed
+        ? 'Open Tailscale and connect this phone to your tailnet.'
+        : 'Install Tailscale for Android to reach your PC over your tailnet.'
   }
 }
 
@@ -676,6 +715,21 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
       case 'bridge.revokeDevice':
       case 'bridge.allowDevice':
         throw new Error('Trusted devices are managed in the desktop Portable Sync panel.')
+
+      case 'tailscale.status':
+        return phoneTailscaleStatus()
+      case 'tailscale.signIn':
+      case 'tailscale.openApp': {
+        try {
+          await callNative('openTailscale')
+          return { ok: true, message: 'Opened the Tailscale app.' } satisfies TailscaleAction
+        } catch (error) {
+          return {
+            ok: false,
+            message: error instanceof Error ? error.message : String(error)
+          } satisfies TailscaleAction
+        }
+      }
 
       case 'update.check':
         return updateInfo()

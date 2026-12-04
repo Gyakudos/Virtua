@@ -447,6 +447,33 @@ export interface PairingQr {
   url: string
 }
 
+export interface TailscaleStatus {
+  /** The local Tailscale CLI is present and answered `status --json`. */
+  available: boolean
+  /** Tailscale is installed on this device. */
+  installed: boolean
+  /** The Tailscale tunnel/backend is running. */
+  running: boolean
+  backendState: string
+  account: string | null
+  displayName: string | null
+  tailnet: string | null
+  magicDnsSuffix: string | null
+  hostName: string | null
+  dnsName: string | null
+  ipv4: string | null
+  ipv6: string | null
+  version: string | null
+  /** Address the phone should use for the opt-in local bridge. */
+  bridgeUrl: string | null
+  error: string | null
+}
+
+export interface TailscaleAction {
+  ok: boolean
+  message: string
+}
+
 export interface UpdateInfo {
   current: string
   latest: string

@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import QRCode from 'qrcode'
 import { WebSocket, WebSocketServer } from 'ws'
+import { isTailscaleIpv6 } from '../shared/tailscale'
 import type { BridgeConfig, BridgeStatus, PairingQr, TrustedDevice } from '../shared/types'
 import { BUILD_VERSION } from '../shared/version'
 import { resolveOllamaModel } from './ollamaModels'
@@ -50,18 +51,12 @@ export function rotatePairingToken(): string {
   return token
 }
 
-function isTailscaleAddress(address: string): boolean {
-  if (address.toLowerCase().startsWith('fd7a:115c:a1e0:')) return true
-  const octets = address.split('.').map(Number)
-  return octets.length === 4 && octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127
-}
-
 function lanAddresses(): string[] {
   const addresses: string[] = []
   for (const list of Object.values(networkInterfaces())) {
     for (const item of list ?? []) {
       if (item.family === 'IPv4' && !item.internal) addresses.push(item.address)
-      if (item.family === 'IPv6' && !item.internal && isTailscaleAddress(item.address)) {
+      if (item.family === 'IPv6' && !item.internal && isTailscaleIpv6(item.address)) {
         addresses.push(`[${item.address.split('%')[0]}]`)
       }
     }

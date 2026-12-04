@@ -19,6 +19,7 @@ import { runAgent } from './agent'
 import * as avatar from './avatar'
 import * as calendar from './calendar'
 import * as polish from './polish'
+import * as tailscale from './tailscale'
 import * as voice from './voice'
 import * as connectors from './connectors'
 import * as dev from './dev'
@@ -425,6 +426,15 @@ function registerIpc(): void {
   ipcMain.handle('bridge:devices', () => bridgeStatus().devices)
   ipcMain.handle('bridge:revokeDevice', (_event, id: string) => revokeDevice(id))
   ipcMain.handle('bridge:allowDevice', (_event, id: string) => allowDevice(id))
+
+  ipcMain.handle('tailscale:status', async () => {
+    const status = await tailscale.getTailscaleStatus()
+    const bridge = bridgeStatus()
+    const bridgeUrl = status.ipv4 ? `http://${status.ipv4}:${bridge.port}` : null
+    return { ...status, bridgeUrl }
+  })
+  ipcMain.handle('tailscale:signIn', () => tailscale.signInTailscale())
+  ipcMain.handle('tailscale:openApp', () => tailscale.openTailscale())
 
   ipcMain.handle('system:shortcutStatus', () => polish.shortcutExists())
   ipcMain.handle('system:shortcutCreate', () => polish.createDesktopShortcut())

@@ -41,6 +41,8 @@ import type {
   StoredMessage,
   StreamHandlers,
   Task,
+  TailscaleAction,
+  TailscaleStatus,
   ToolActivity,
   TrustedDevice,
   ToolAuditEntry,
@@ -71,6 +73,11 @@ declare global {
         devices(): Promise<TrustedDevice[]>
         revokeDevice(id: string): Promise<BridgeStatus>
         allowDevice(id: string): Promise<BridgeStatus>
+      }
+      tailscale: {
+        status(): Promise<TailscaleStatus>
+        signIn(): Promise<TailscaleAction>
+        openApp(): Promise<TailscaleAction>
       }
       health(): Promise<OllamaHealth>
       chatOnce(request: ChatRequest): Promise<string>
