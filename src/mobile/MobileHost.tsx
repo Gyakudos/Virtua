@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { vrmDisplayName } from '../shared/adult'
-import type { AvatarConfig, TailscaleStatus } from '../shared/types'
+import type { AvatarConfig, TailscaleStatus, UpdateInfo } from '../shared/types'
+import { BUILD_VERSION } from '../shared/version'
 import MobileChat from './MobileChat'
 import MobileSync from './MobileSync'
 import type { LinkStatus } from './linkedApi'
 import type { MobileControls, MobileMode } from './mobile'
+import { openExternalLink } from './native'
 
 type View = 'assistant' | 'rp' | 'sync'
 
@@ -28,6 +30,9 @@ export default function MobileHost({ mode, controls }: Props) {
   const [tailscale, setTailscale] = useState<TailscaleStatus | null>(null)
   const [tailscaleBusy, setTailscaleBusy] = useState(false)
   const [tailscaleMessage, setTailscaleMessage] = useState('')
+  const [update, setUpdate] = useState<UpdateInfo | null>(null)
+  const [updateBusy, setUpdateBusy] = useState(false)
+  const [updateMessage, setUpdateMessage] = useState('')
 
   useEffect(() => controls.onLinkStatus(setStatus), [controls])
 
@@ -108,6 +113,31 @@ export default function MobileHost({ mode, controls }: Props) {
       report(error)
     } finally {
       setTailscaleBusy(false)
+    }
+  }
+
+  const checkUpdate = async (): Promise<void> => {
+    setUpdateBusy(true)
+    setUpdateMessage('')
+    try {
+      const info = await window.api.update.check()
+      setUpdate(info)
+      setUpdateMessage(info.newer
+        ? `Virtua ${info.latest} is available.`
+        : `You are up to date on ${info.latest}.`)
+    } catch (error) {
+      report(error)
+    } finally {
+      setUpdateBusy(false)
+    }
+  }
+
+  const openRelease = async (): Promise<void> => {
+    if (!update) return
+    try {
+      await openExternalLink(update.url)
+    } catch (error) {
+      report(error)
     }
   }
 
@@ -348,6 +378,37 @@ export default function MobileHost({ mode, controls }: Props) {
                   Sign in to the same tailnet on both devices, then pair the PC address from Portable Sync.
                   The Virtua bridge is still opt-in and direct — no cloud relay.
                 </p>
+              </div>
+
+              <div className="setup-group">
+                <h4>Updates</h4>
+                <p className="sheet-hint">
+                  Current build <code>{BUILD_VERSION}</code>. Checking contacts GitHub only when you tap the button
+                  and compares the latest release tag, <code>Major.Minor.Sub.Year</code>, with this build.
+                </p>
+                <div className="setup-actions">
+                  <button
+                    type="button"
+                    className="sync-button primary"
+                    disabled={updateBusy}
+                    onClick={() => void checkUpdate()}
+                  >
+                    {updateBusy ? 'Checking GitHub…' : 'Check for updates'}
+                  </button>
+                  {update?.newer && (
+                    <button
+                      type="button"
+                      className="sync-button"
+                      onClick={() => void openRelease()}
+                    >
+                      Open release
+                    </button>
+                  )}
+                </div>
+                {updateMessage && <p className="sheet-hint">{updateMessage}</p>}
+                {update?.newer && update.tag && (
+                  <p className="sheet-hint">Latest tag <code>{update.tag}</code> · {update.name}</p>
+                )}
               </div>
 
               <div className="setup-group">

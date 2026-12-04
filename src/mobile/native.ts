@@ -60,6 +60,16 @@ export async function scanQrCode(): Promise<string> {
   return callNative<string>('scanQr')
 }
 
+/** Open an http(s) link on this device, never inside the app shell. */
+export async function openExternalLink(url: string): Promise<void> {
+  if (nativeAvailable()) {
+    await callNative('openUrl', { url })
+    return
+  }
+  const opened = window.open(url, '_blank', 'noopener,noreferrer')
+  if (!opened) throw new Error('Could not open the link.')
+}
+
 export function callNative<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!nativeAvailable()) {
     return Promise.reject(new Error('Android native bridge is not available. Open this build inside the Virtua app.'))

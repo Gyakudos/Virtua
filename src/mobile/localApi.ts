@@ -1,10 +1,11 @@
 import type {
   AvatarConfig, BackupPayload, BackupSummary, BridgeStatus, CalendarImportResult,
   ChatRequest, OllamaHealth, OllamaModel, RagSource, SpokenAudio, StreamHandlers,
-  TailscaleAction, TailscaleStatus, UpdateInfo, VrmFileInfo, VoiceConfig, VoiceStatus
+  TailscaleAction, TailscaleStatus, VrmFileInfo, VoiceConfig, VoiceStatus
 } from '../shared/types'
 import { ADULT_MODE_KEY, ADULT_VISUAL_KEY, ADULT_VRM_KEY, adultVrmEnabled, adultVisualEnabled,
   setAdultVrmEnabled, setAdultVisualEnabled } from '../shared/adult'
+import { checkForUpdate, isTrustedUpdateUrl } from '../shared/update'
 import { BUILD_VERSION } from '../shared/version'
 import { vrmMetadataTitle } from '../shared/vrm'
 import { createApiProxy } from './apiContract'
@@ -131,19 +132,6 @@ async function phoneTailscaleStatus(): Promise<TailscaleStatus> {
       : installed
         ? 'Open Tailscale and connect this phone to your tailnet.'
         : 'Install Tailscale for Android to reach your PC over your tailnet.'
-  }
-}
-
-function updateInfo(): UpdateInfo {
-  return {
-    current: BUILD_VERSION,
-    latest: BUILD_VERSION,
-    tag: '',
-    name: 'Virtua for Android',
-    notes: 'Manual GitHub update checks are available in the desktop app only.',
-    url: '',
-    publishedAt: null,
-    newer: false
   }
 }
 
@@ -732,9 +720,18 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
       }
 
       case 'update.check':
-        return updateInfo()
-      case 'update.open':
+        return checkForUpdate(BUILD_VERSION)
+      case 'update.open': {
+        const url = String(args[0] ?? '')
+        if (!isTrustedUpdateUrl(url)) throw new Error('Refusing to open an untrusted update URL.')
+        if (nativeAvailable()) {
+          await callNative('openUrl', { url })
+        } else {
+          const opened = window.open(url, '_blank', 'noopener,noreferrer')
+          if (!opened) throw new Error('Could not open the release page.')
+        }
         return undefined
+      }
 
       case 'sync.pull':
         return importBundle()

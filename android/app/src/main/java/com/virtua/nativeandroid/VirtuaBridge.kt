@@ -111,6 +111,7 @@ class VirtuaBridge(
             }
             "tailscaleInfo" -> tailscaleInfo()
             "openTailscale" -> launchOnMain { openTailscaleApp() }
+            "openUrl" -> launchOnMain { openUrl(args.optString("url")) }
             else -> throw IllegalArgumentException("Unknown native method: $method")
         }
 
@@ -225,6 +226,16 @@ class VirtuaBridge(
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             activity.startActivity(web)
         }
+    }
+
+    /** Open a release link in the phone's browser after an explicit click. */
+    private fun openUrl(raw: String) {
+        val uri = Uri.parse(raw)
+        if (uri.scheme != "https" && uri.scheme != "http") {
+            throw IllegalArgumentException("Only http and https links can be opened.")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(intent)
     }
 
     private fun readVrm(args: JSONObject): JSONObject {
