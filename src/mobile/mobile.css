@@ -683,9 +683,23 @@ button:disabled {
   min-width: 0;
 }
 
+.sheet-rename,
 .sheet-delete {
-  flex: 0 0 48px;
+  flex: 0 0 auto;
+  min-width: 56px;
+  padding: 0 10px;
   border-radius: 12px;
+  font-size: 13px;
+}
+
+.sheet-rename {
+  border: 1px solid #33507a;
+  background: #1e3048;
+  color: #d5e6ff;
+}
+
+.sheet-delete {
+  min-width: 48px;
   border: 1px solid #6d3542;
   background: #3a2029;
   color: #ffc7d2;

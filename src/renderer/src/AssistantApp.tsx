@@ -784,6 +784,13 @@ export default function AssistantApp() {
     setInput('')
   }
 
+  const renameConversation = async (id: string, current: string): Promise<void> => {
+    const next = window.prompt('Rename chat', current)?.trim()
+    if (!next || next === current) return
+    await window.api.store.renameConversation(id, next)
+    setConversations((previous) => previous.map((item) => item.id === id ? { ...item, title: next } : item))
+  }
+
   const exportChat = async (): Promise<void> => {
     if (!activeId) return
     const markdown = await window.api.store.exportConversation(activeId)
@@ -931,6 +938,13 @@ export default function AssistantApp() {
       setConversations((previous) => [conversation, ...previous])
       setActiveId(conversation.id)
       conversationId = conversation.id
+    } else {
+      const active = conversations.find((item) => item.id === conversationId)
+      if (active && active.title === 'New chat' && messages.length === 0) {
+        const title = text.length > 42 ? `${text.slice(0, 42)}…` : text
+        void window.api.store.renameConversation(conversationId, title)
+        setConversations((previous) => previous.map((item) => item.id === conversationId ? { ...item, title } : item))
+      }
     }
 
     const userMessage = await window.api.store.addMessage(conversationId, 'user', text)
@@ -1198,15 +1212,26 @@ export default function AssistantApp() {
               onClick={() => void selectConversation(conversation.id)}
             >
               <span className="conversation-title">{conversation.title}</span>
-              <button
-                type="button"
-                className="icon"
-                title="Archive"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  void window.api.store.archiveConversation(conversation.id, true).then(loadConversations)
-                }}
-              >×</button>
+              <div className="conversation-actions">
+                <button
+                  type="button"
+                  className="icon"
+                  title="Rename"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void renameConversation(conversation.id, conversation.title)
+                  }}
+                >Rename</button>
+                <button
+                  type="button"
+                  className="icon"
+                  title="Archive"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void window.api.store.archiveConversation(conversation.id, true).then(loadConversations)
+                  }}
+                >A-</button>
+              </div>
             </div>
           ))}
         </div>

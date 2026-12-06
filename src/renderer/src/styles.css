@@ -59,6 +59,8 @@ html, body, #root { height: 100%; margin: 0; }
 .conversation:hover { background: #1c222c; }
 .conversation--active { background: #223045; border-color: #2f4360; }
 .conversation-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.conversation-actions { display: flex; gap: 4px; margin-left: 6px; }
+.conversation-actions .icon { font-size: 10px; padding: 2px 6px; }
 .muted { color: #6b7382; font-size: 12px; padding: 8px; }
 
 .sidebar-foot { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-top: 1px solid #232833; }

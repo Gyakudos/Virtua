@@ -357,6 +357,17 @@ export default function MobileChat({ kind, controls, mode }: Props) {
     }
   }
 
+  const renameChat = async (id: string, current: string): Promise<void> => {
+    const next = window.prompt('Rename chat', current)?.trim()
+    if (!next || next === current) return
+    try {
+      await window.api.store.renameConversation(id, next)
+      setConversations((previous) => previous.map((item) => item.id === id ? { ...item, title: next } : item))
+    } catch (error) {
+      report(error)
+    }
+  }
+
   const deleteChat = async (id: string): Promise<void> => {
     if (!window.confirm('Delete this chat from the phone?')) return
     try {
@@ -461,6 +472,13 @@ export default function MobileChat({ kind, controls, mode }: Props) {
           setConversations((previous) => [conversation, ...previous])
           conversationId = conversation.id
           setActiveId(conversation.id)
+        }
+      } else {
+        const active = conversations.find((item) => item.id === conversationId)
+        if (active && active.title === 'New chat' && messages.length === 0) {
+          const title = titleFor(text)
+          void window.api.store.renameConversation(conversationId, title)
+          setConversations((previous) => previous.map((item) => item.id === conversationId ? { ...item, title } : item))
         }
       }
 
@@ -670,6 +688,14 @@ export default function MobileChat({ kind, controls, mode }: Props) {
                         <button type="button" className="sheet-row" onClick={() => selectConversation(conversation.id)}>
                           <span>{conversation.title}</span>
                           <small>{new Date(conversation.updatedAt).toLocaleString()}</small>
+                        </button>
+                        <button
+                          type="button"
+                          className="sheet-rename"
+                          onClick={() => void renameChat(conversation.id, conversation.title)}
+                          aria-label={`Rename ${conversation.title}`}
+                        >
+                          Rename
                         </button>
                         <button
                           type="button"

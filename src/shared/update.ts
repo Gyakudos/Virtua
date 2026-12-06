@@ -60,30 +60,55 @@ async function getJson<T>(path: string): Promise<T> {
   }
 }
 
+function pickLatestTag(names: string[]): string | undefined {
+  return names
+    .filter((name) => parseVersion(name).length >= 2)
+    .sort((a, b) => {
+      const left = parseVersion(a)
+      const right = parseVersion(b)
+      for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+        const difference = (right[index] ?? 0) - (left[index] ?? 0)
+        if (difference !== 0) return difference
+      }
+      return 0
+    })[0]
+}
+
 /** Manual, opt-in GitHub check used by desktop and Android. */
 export async function checkForUpdate(current: string = BUILD_VERSION): Promise<UpdateInfo> {
   let release: GitHubRelease | null = null
-  try {
-    release = await getJson<GitHubRelease>('/releases/latest')
-  } catch (error) {
-    const status = (error as { status?: number }).status
-    if (status !== 404) throw error
-  }
 
-  if (!release) {
-    const tags = await getJson<GitHubTag[]>('/tags?per_page=20')
-    const latest = tags
-      .map((tag) => tag.name)
-      .filter((name) => parseVersion(name).length >= 2)
+  // Prefer the releases list so pre-releases are visible when they are the newest tag.
+  try {
+    const releases = await getJson<Array<GitHubRelease & { draft?: boolean }>>('/releases?per_page=20')
+    const latest = releases
+      .filter((item) => !item.draft && item.tag_name)
       .sort((a, b) => {
-        const left = parseVersion(a)
-        const right = parseVersion(b)
+        const left = parseVersion(a.tag_name)
+        const right = parseVersion(b.tag_name)
         for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
           const difference = (right[index] ?? 0) - (left[index] ?? 0)
           if (difference !== 0) return difference
         }
         return 0
       })[0]
+    if (latest) release = latest
+  } catch {
+    // Fall back below.
+  }
+
+  if (!release) {
+    try {
+      release = await getJson<GitHubRelease>('/releases/latest')
+    } catch (error) {
+      const status = (error as { status?: number }).status
+      if (status !== 404) throw error
+    }
+  }
+
+  if (!release) {
+    const tags = await getJson<GitHubTag[]>('/tags?per_page=20')
+    const latest = pickLatestTag(tags.map((tag) => tag.name))
     if (!latest) {
       throw new Error('No GitHub release or version tag found yet. The first post should be tagged 000.015.000.2026 (Major.Minor.Sub.Year).')
     }
