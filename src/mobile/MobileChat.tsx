@@ -5,6 +5,7 @@ import type {
 import { applyContentMode, vrmDisplayName } from '../shared/adult'
 import { AVATAR_MODE_NOTICE_KEY } from './api'
 import type { NativeAvatar } from './localApi'
+import { callNative, nativeAvailable } from './native'
 import type { MobileControls, MobileMode } from './mobile'
 import MobileAvatarPanel from './MobileAvatarPanel'
 
@@ -97,6 +98,9 @@ export default function MobileChat({ kind, controls, mode }: Props) {
   const [avatarFiles, setAvatarFiles] = useState<NativeAvatar[]>([])
   const adultVrmKey = vrmDisplayName(avatarConfig.vrmPath)
   const [adultVrmName, setAdultVrmName] = useState(adultVrmKey)
+  const [listening, setListening] = useState(false)
+  const [voiceSpeaking, setVoiceSpeaking] = useState(false)
+  const [autoSpeak, setAutoSpeak] = useState(false)
 
   const modelRef = useRef(model)
   const partialRef = useRef('')
@@ -112,11 +116,13 @@ export default function MobileChat({ kind, controls, mode }: Props) {
     let alive = true
     void Promise.all([
       window.api.avatar.getConfig().catch(() => DEFAULT_AVATAR),
-      controls.avatarFiles().catch(() => [] as NativeAvatar[])
-    ]).then(([config, files]) => {
+      controls.avatarFiles().catch(() => [] as NativeAvatar[]),
+      window.api.voice.config().catch(() => ({ autoSpeak: false }))
+    ]).then(([config, files, voice]) => {
       if (!alive) return
       setAvatarConfig({ ...config, visible: true })
       setAvatarFiles(files)
+      setAutoSpeak((voice as { autoSpeak?: boolean }).autoSpeak === true)
     })
     return () => { alive = false }
   }, [controls])
@@ -392,6 +398,9 @@ export default function MobileChat({ kind, controls, mode }: Props) {
     unsubscribeRef.current = null
     setAvatarState(failed ? 'error' : 'idle')
     if (!failed) setNotice(null)
+    if (!failed && content.trim() && autoSpeak) {
+      void speakText(content)
+    }
   }
 
   const generate = (conversationId: string, assistantId: string, history: StoredMessage[]): void => {
@@ -505,6 +514,67 @@ export default function MobileChat({ kind, controls, mode }: Props) {
     setNotice('Stopped.')
   }
 
+  const speakText = async (text: string): Promise<void> => {
+    const clean = text.trim()
+    if (!clean || voiceSpeaking) return
+    if (!nativeAvailable()) {
+      setNotice('Voice playback is available in the Android app.')
+      return
+    }
+    setVoiceSpeaking(true)
+    setNotice(null)
+    try {
+      await window.api.voice.speak(clean)
+    } catch (error) {
+      report(error)
+    } finally {
+      setVoiceSpeaking(false)
+    }
+  }
+
+  const stopSpeaking = async (): Promise<void> => {
+    try { await window.api.voice.stop() } catch { /* ignore */ }
+    setVoiceSpeaking(false)
+  }
+
+  const toggleListen = async (): Promise<void> => {
+    if (listening || streaming || busy) return
+    if (!nativeAvailable()) {
+      setNotice('Voice input is available in the Android app.')
+      return
+    }
+    setListening(true)
+    setNotice(null)
+    setAvatarState('listening')
+    try {
+      const result = await window.api.voice.transcribe(new Float32Array(), 'en-US')
+      const text = (result?.text ?? '').trim()
+      if (text) {
+        setInput((current) => (current.trim() ? `${current.trim()} ${text}` : text))
+        resizeComposer(textareaRef.current)
+      } else {
+        setNotice('No speech detected.')
+      }
+    } catch (error) {
+      report(error)
+    } finally {
+      setListening(false)
+      setAvatarState('idle')
+    }
+  }
+
+  const toggleAutoSpeak = async (): Promise<void> => {
+    const next = !autoSpeak
+    setAutoSpeak(next)
+    try {
+      const config = await window.api.voice.config()
+      await window.api.voice.setConfig({ ...config, autoSpeak: next })
+    } catch (error) {
+      setAutoSpeak(!next)
+      report(error)
+    }
+  }
+
   const onComposerKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
@@ -600,12 +670,29 @@ export default function MobileChat({ kind, controls, mode }: Props) {
             OOC
           </button>
         )}
+        <button
+          type="button"
+          className={`composer-chip ${listening ? 'active' : ''}`}
+          onClick={() => void toggleListen()}
+          disabled={streaming || busy || voiceSpeaking}
+          title="Voice input (on-device)"
+        >
+          {listening ? 'Listening…' : 'Mic'}
+        </button>
+        <button
+          type="button"
+          className={`composer-chip ${autoSpeak ? 'active' : ''}`}
+          onClick={() => void toggleAutoSpeak()}
+          title="Speak assistant replies aloud"
+        >
+          {autoSpeak ? 'Voice on' : 'Voice'}
+        </button>
         <textarea
           ref={textareaRef}
           className="composer-input"
           rows={1}
           value={input}
-          placeholder={kind === 'rp' ? 'Write your next line…' : 'Message Virtua…'}
+          placeholder={kind === 'rp' ? 'Write your next line...' : 'Message Virtua...'}
           onChange={(event) => {
             setInput(event.target.value)
             resizeComposer(event.target)
@@ -615,11 +702,13 @@ export default function MobileChat({ kind, controls, mode }: Props) {
         />
         {streaming ? (
           <button type="button" className="composer-send stop" onClick={stop}>Stop</button>
+        ) : voiceSpeaking ? (
+          <button type="button" className="composer-send stop" onClick={() => void stopSpeaking()}>Stop</button>
         ) : (
           <button
             type="button"
             className="composer-send"
-            disabled={!input.trim() || busy}
+            disabled={!input.trim() || busy || listening}
             onClick={() => void send()}
           >
             Send

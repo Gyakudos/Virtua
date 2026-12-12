@@ -51,6 +51,7 @@ class VirtuaBridge(
     private var loadedModel: LlamaModel? = null
     private var loadedPath: String? = null
     private val activeRequests = ConcurrentHashMap<String, Job>()
+    @Volatile private var activeTts: TextToSpeech? = null
 
     /** Set by MainActivity when a virtua://pair deep link is scanned or opened. */
     @Volatile
@@ -105,6 +106,8 @@ class VirtuaBridge(
             "cancelModel" -> cancelModel(args)
             "scanQr" -> launchOnMain { activity.launchQrScanner(callbackId) }
             "speak" -> speak(args.optString("text"))
+            "stopSpeaking" -> stopSpeaking()
+            "listen" -> launchOnMain { activity.launchSpeechRecognizer(callbackId, args.optString("language", "en")) }
             "importBundleFromSaf" -> launchOnMain { activity.launchImportBundle(callbackId) }
             "exportBundleToSaf" -> launchOnMain {
                 activity.launchExport(callbackId, args.optString("json"))
@@ -618,6 +621,7 @@ class VirtuaBridge(
 
     private suspend fun speak(text: String): Boolean = withContext(Dispatchers.Main) {
         if (text.isBlank()) return@withContext false
+        stopSpeakingInternal()
 
         suspendCancellableCoroutine<Boolean> { continuation ->
             var engine: TextToSpeech? = null
@@ -626,7 +630,9 @@ class VirtuaBridge(
             fun finish(value: Boolean) {
                 if (finished) return
                 finished = true
-                engine?.shutdown()
+                if (activeTts === engine) activeTts = null
+                runCatching { engine?.stop() }
+                runCatching { engine?.shutdown() }
                 if (continuation.isActive) continuation.resume(value)
             }
 
@@ -640,6 +646,7 @@ class VirtuaBridge(
                         finish(false)
                         return@TextToSpeech
                     }
+                    activeTts = current
 
                     val languageStatus = current.setLanguage(Locale.getDefault())
                     if (languageStatus == TextToSpeech.LANG_MISSING_DATA ||
@@ -652,18 +659,47 @@ class VirtuaBridge(
                     current.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) = Unit
                         override fun onDone(utteranceId: String?) = finish(true)
+                        @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) = finish(false)
+                        override fun onError(utteranceId: String?, errorCode: Int) = finish(false)
                     })
 
-                    if (current.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId) != TextToSpeech.SUCCESS) {
-                        finish(false)
+                    val result = current.speak(text.take(4000), TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                    if (result != TextToSpeech.SUCCESS) finish(false)
+                }
+                continuation.invokeOnCancellation {
+                    if (activeTts === engine) activeTts = null
+                    runCatching { engine?.stop() }
+                    runCatching { engine?.shutdown() }
+                    if (!finished) {
+                        finished = true
+                        if (continuation.isActive) continuation.resume(false)
                     }
                 }
-                continuation.invokeOnCancellation { finish(false) }
-            } catch (error: Throwable) {
+            } catch (_: Throwable) {
                 finish(false)
             }
         }
+    }
+
+    private fun stopSpeakingInternal() {
+        val engine = activeTts
+        activeTts = null
+        runCatching { engine?.stop() }
+        runCatching { engine?.shutdown() }
+    }
+
+    private suspend fun stopSpeaking(): Boolean = withContext(Dispatchers.Main) {
+        stopSpeakingInternal()
+        true
+    }
+
+    fun onSpeechRecognized(callbackId: String, text: String?, error: String?) {
+        if (error != null) {
+            postError(callbackId, IllegalStateException(error))
+            return
+        }
+        postOk(callbackId, JSONObject().put("text", text ?: "").put("durationMs", 0))
     }
 
     // ---------------------------------------------------------------------

@@ -1,11 +1,11 @@
-// Release version uses the GitHub tag format: Major.Minor.Sub.Year
-// 000 . 015 . 013 . 2026
-export const BUILD_VERSION = '000.015.013.2026'
+﻿// Release version uses the GitHub tag format: Major.Minor.Sub.Year
+// 000 . 016 . 000 . 2026
+export const BUILD_VERSION = '000.016.000.2026'
 
 export const VERSION_INFO = {
   major: 0,
-  minor: 15,
-  sub: 13,
+  minor: 16,
+  sub: 0,
   year: 2026,
   label: BUILD_VERSION
 } as const

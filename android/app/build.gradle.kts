@@ -1,4 +1,4 @@
-import java.util.Properties
+﻿import java.util.Properties
 
 plugins {
     // Kotlin is built into AGP 9.1; no separate kotlin-android plugin.
@@ -25,8 +25,8 @@ android {
         applicationId = "com.virtua.nativeandroid"
         minSdk = 24
         targetSdk = 36
-        versionCode = 15013
-        versionName = "000.015.013.2026"
+        versionCode = 16000
+        versionName = "000.016.000.2026"
 
         ndk {
             // llama-android 0.1.1 ships arm64-v8a native libraries only.

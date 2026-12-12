@@ -19,7 +19,8 @@ const DEFAULT_CONFIG: VoiceConfig = {
   piperExecutable: '',
   piperModel: '',
   piperConfig: '',
-  sttLanguage: 'en'
+  sttLanguage: 'en',
+  autoSpeak: false
 }
 
 let activeSpeech: ChildProcess | null = null
@@ -46,7 +47,8 @@ export function setVoiceConfig(config: VoiceConfig): void {
     piperExecutable: String(config.piperExecutable ?? '').slice(0, 1000),
     piperModel: String(config.piperModel ?? '').slice(0, 1000),
     piperConfig: String(config.piperConfig ?? '').slice(0, 1000),
-    sttLanguage: String(config.sttLanguage ?? 'en').slice(0, 20) || 'en'
+    sttLanguage: String(config.sttLanguage ?? 'en').slice(0, 20) || 'en',
+    autoSpeak: config.autoSpeak === true
   }
   store.setSetting('voice.config', JSON.stringify(safe))
 }

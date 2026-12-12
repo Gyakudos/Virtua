@@ -335,6 +335,7 @@ export interface VoiceConfig {
   piperModel: string
   piperConfig: string
   sttLanguage: string
+  autoSpeak: boolean
 }
 
 export interface VoiceStatus {

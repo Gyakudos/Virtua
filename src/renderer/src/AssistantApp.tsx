@@ -162,7 +162,7 @@ export default function AssistantApp() {
   const [calendarMessage, setCalendarMessage] = useState('')
   const [voiceConfig, setVoiceConfig] = useState<VoiceConfig>({
     ttsEngine: 'sapi', sapiVoice: '', sapiRate: 0,
-    piperExecutable: '', piperModel: '', piperConfig: '', sttLanguage: 'en'
+    piperExecutable: '', piperModel: '', piperConfig: '', sttLanguage: 'en', autoSpeak: false
   })
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null)
   const [voiceText, setVoiceText] = useState('')
@@ -851,6 +851,7 @@ export default function AssistantApp() {
       setStreaming(false)
       if (!failed) setAvatarState('idle')
       requestIdRef.current = null
+      if (!failed && content.trim() && voiceConfig.autoSpeak) void speakText(content)
     }
 
     if (agentMode) {
@@ -1924,10 +1925,13 @@ export default function AssistantApp() {
                   <label className="field"><span>STT language</span>
                     <input value={voiceConfig.sttLanguage} onChange={(event) => setVoiceConfig({ ...voiceConfig, sttLanguage: event.target.value })} placeholder="en" />
                   </label>
+                  <label className="field toggle-field"><span>Auto-speak replies</span>
+                    <label className="toggle"><input type="checkbox" checked={voiceConfig.autoSpeak} onChange={(event) => setVoiceConfig({ ...voiceConfig, autoSpeak: event.target.checked })} /><span>{voiceConfig.autoSpeak ? 'On' : 'Off'}</span></label>
+                  </label>
                   <button type="button" className="small primary" onClick={() => void saveVoiceConfig()}>Save settings</button>
                 </div>
                 {voiceMessage && <div className="banner">{voiceMessage}</div>}
-                <small className="muted">All audio stays on this PC: SAPI or your own Piper files for speech, Whisper WASM with a seeded local model for dictation. Microphone audio is never uploaded.</small>
+                <small className="muted">All audio stays on this PC: SAPI or your own Piper files for speech, Whisper WASM with a seeded local model for dictation. Microphone audio is never uploaded. Auto-speak gives the assistant a voice for each reply (you can still use Speak/Stop manually).</small>
               </div>
             )}
 

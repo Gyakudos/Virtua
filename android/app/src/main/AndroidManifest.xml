@@ -7,6 +7,9 @@
     <!-- Local QR scanner for Portable Sync pairing. No image or barcode leaves the device. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- On-device speech recognition (user-initiated mic button). Audio is handled by the device recognizer; no cloud relay by Virtua. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- SAF does not normally require storage permissions; this only helps on older devices. -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"

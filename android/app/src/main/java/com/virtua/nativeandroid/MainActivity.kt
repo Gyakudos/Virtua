@@ -2,13 +2,16 @@
 
 package com.virtua.nativeandroid
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -19,6 +22,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.google.zxing.integration.android.IntentIntegrator
 import org.json.JSONObject
 
@@ -27,6 +32,7 @@ import org.json.JSONObject
  * exposes the `VirtuaNative` JavaScript bridge.
  */
 class MainActivity : ComponentActivity() {
+    companion object { private const val REQUEST_RECORD_AUDIO = 41 }
 
     private val webView: WebView by lazy { createWebView() }
     private val bridge: VirtuaBridge by lazy { VirtuaBridge(this, webView) }
@@ -37,6 +43,8 @@ class MainActivity : ComponentActivity() {
     private val pendingImportIds = ArrayDeque<String>()
     private val pendingExportIds = ArrayDeque<String>()
     private val pendingQrIds = ArrayDeque<String>()
+    private val pendingSpeechIds = ArrayDeque<String>()
+    private var pendingSpeechPermissionCallback: Pair<String, String>? = null
     private val exportPayloads = HashMap<String, String>()
 
     private val pickModelLauncher: ActivityResultLauncher<Intent> =
@@ -55,6 +63,17 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val callbackId = pendingImportIds.removeFirstOrNull() ?: return@registerForActivityResult
             bridge.onBundleImported(callbackId, result.data?.data)
+        }
+
+    private val speechLauncher: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val callbackId = pendingSpeechIds.removeFirstOrNull() ?: return@registerForActivityResult
+            if (result.resultCode != RESULT_OK) {
+                bridge.onSpeechRecognized(callbackId, "", null)
+                return@registerForActivityResult
+            }
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            bridge.onSpeechRecognized(callbackId, matches?.firstOrNull().orEmpty(), null)
         }
 
     private val exportBundleLauncher: ActivityResultLauncher<Intent> =
@@ -210,6 +229,42 @@ class MainActivity : ComponentActivity() {
         runCatching { integrator.initiateScan() }.onFailure { error ->
             pendingQrIds.remove(callbackId)
             bridge.postError(callbackId, error)
+        }
+    }
+
+    fun launchSpeechRecognizer(callbackId: String, language: String) {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            pendingSpeechPermissionCallback = callbackId to language
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO)
+            return
+        }
+        startSpeechRecognizer(callbackId, language)
+    }
+
+    private fun startSpeechRecognizer(callbackId: String, language: String) {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.ifBlank { "en-US" })
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Virtua")
+        }
+        pendingSpeechIds.addLast(callbackId)
+        runCatching { speechLauncher.launch(intent) }.onFailure { error ->
+            pendingSpeechIds.remove(callbackId)
+            bridge.postError(callbackId, error)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            val pending = pendingSpeechPermissionCallback
+            pendingSpeechPermissionCallback = null
+            if (pending == null) return
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (granted) startSpeechRecognizer(pending.first, pending.second)
+            else bridge.postError(pending.first, SecurityException("Microphone permission is required for voice input."))
         }
     }
 

@@ -67,15 +67,17 @@ function voiceConfig(): VoiceConfig {
     piperExecutable: '',
     piperModel: '',
     piperConfig: '',
-    sttLanguage: 'en'
+    sttLanguage: 'en',
+    autoSpeak: false
   })
 }
 
 function voiceStatus(): VoiceStatus {
+  const available = nativeAvailable()
   return {
-    sapi: false,
-    whisperModel: 'android',
-    whisperReady: false,
+    sapi: available,
+    whisperModel: 'device speech recognizer',
+    whisperReady: available,
     piperConfigured: false,
     sampleRate: 16000
   }
@@ -598,7 +600,7 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
       case 'voice.config':
         return voiceConfig()
       case 'voice.setConfig':
-        store.setSetting('voice.config', JSON.stringify(args[0]))
+        store.setSetting('voice.config', JSON.stringify({ ...voiceConfig(), ...(args[0] as Partial<VoiceConfig>) }))
         return undefined
       case 'voice.status':
         return voiceStatus()
@@ -607,9 +609,13 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
         return { audio: silentWav(), mimeType: 'audio/wav', engine: 'sapi', characters: String(args[0]).length, spoken: result.spoken } satisfies SpokenAudio & { spoken: boolean }
       }
       case 'voice.stop':
+        await callNative('stopSpeaking').catch(() => undefined)
         return undefined
-      case 'voice.transcribe':
-        return { text: '', durationMs: 0, engine: 'phone' }
+      case 'voice.transcribe': {
+        const language = typeof args[1] === 'string' && args[1].trim() ? String(args[1]) : (voiceConfig().sttLanguage || 'en')
+        const result = await callNative<{ text: string; durationMs?: number }>('listen', { language })
+        return { text: String(result.text ?? '').trim(), durationMs: Number(result.durationMs ?? 0) || 0, engine: 'device' }
+      }
 
       case 'avatar.getConfig':
         return avatarConfig()
