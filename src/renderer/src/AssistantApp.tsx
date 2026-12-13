@@ -161,7 +161,7 @@ export default function AssistantApp() {
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([])
   const [calendarMessage, setCalendarMessage] = useState('')
   const [voiceConfig, setVoiceConfig] = useState<VoiceConfig>({
-    ttsEngine: 'sapi', sapiVoice: '', sapiRate: 0,
+    ttsEngine: 'sapi', sapiVoice: '', sapiRate: 0, sapiVolume: 100, sapiPitch: 100,
     piperExecutable: '', piperModel: '', piperConfig: '', sttLanguage: 'en', autoSpeak: false
   })
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null)
@@ -1900,11 +1900,23 @@ export default function AssistantApp() {
                   </label>
                   {voiceConfig.ttsEngine === 'sapi' ? (
                     <div className="voice-fields">
-                      <label className="field"><span>Voice name (optional)</span>
-                        <input value={voiceConfig.sapiVoice} onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiVoice: event.target.value })} placeholder="System default" />
+                      <label className="field"><span>Voice / tone</span>
+                        <select value={voiceConfig.sapiVoice} onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiVoice: event.target.value })}>
+                          <option value="">System default</option>
+                          {(voiceStatus?.sapiVoices ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
+                          {voiceConfig.sapiVoice && !(voiceStatus?.sapiVoices ?? []).includes(voiceConfig.sapiVoice) && (
+                            <option value={voiceConfig.sapiVoice}>{voiceConfig.sapiVoice}</option>
+                          )}
+                        </select>
                       </label>
-                      <label className="field"><span>Rate: {voiceConfig.sapiRate}</span>
+                      <label className="field"><span>Rate (speed): {voiceConfig.sapiRate}</span>
                         <input type="range" min={-10} max={10} value={voiceConfig.sapiRate} onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiRate: Number(event.target.value) })} />
+                      </label>
+                      <label className="field"><span>Pitch: {voiceConfig.sapiPitch}%</span>
+                        <input type="range" min={50} max={200} step={5} value={voiceConfig.sapiPitch} onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiPitch: Number(event.target.value) })} />
+                      </label>
+                      <label className="field"><span>Volume: {voiceConfig.sapiVolume}%</span>
+                        <input type="range" min={0} max={100} step={5} value={voiceConfig.sapiVolume} onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiVolume: Number(event.target.value) })} />
                       </label>
                     </div>
                   ) : (
@@ -1931,7 +1943,7 @@ export default function AssistantApp() {
                   <button type="button" className="small primary" onClick={() => void saveVoiceConfig()}>Save settings</button>
                 </div>
                 {voiceMessage && <div className="banner">{voiceMessage}</div>}
-                <small className="muted">All audio stays on this PC: SAPI or your own Piper files for speech, Whisper WASM with a seeded local model for dictation. Microphone audio is never uploaded. Auto-speak gives the assistant a voice for each reply (you can still use Speak/Stop manually).</small>
+                <small className="muted">All audio stays on this PC: SAPI or your own Piper files for speech, Whisper WASM with a seeded local model for dictation. Microphone audio is never uploaded. Auto-speak gives the assistant a voice for each reply (you can still use Speak/Stop manually). Pitch uses SAPI SSML and some installed voices may ignore it; pick another voice/tone if it does.</small>
               </div>
             )}
 

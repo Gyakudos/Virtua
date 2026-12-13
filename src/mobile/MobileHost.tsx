@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { vrmDisplayName } from '../shared/adult'
-import type { AvatarConfig, TailscaleStatus, UpdateInfo } from '../shared/types'
+import type { AvatarConfig, TailscaleStatus, UpdateInfo, VoiceConfig } from '../shared/types'
 import { BUILD_VERSION } from '../shared/version'
 import MobileChat from './MobileChat'
 import MobileSync from './MobileSync'
@@ -33,6 +33,9 @@ export default function MobileHost({ mode, controls }: Props) {
   const [update, setUpdate] = useState<UpdateInfo | null>(null)
   const [updateBusy, setUpdateBusy] = useState(false)
   const [updateMessage, setUpdateMessage] = useState('')
+  const [voiceConfig, setVoiceConfig] = useState<VoiceConfig | null>(null)
+  const [voiceBusy, setVoiceBusy] = useState(false)
+  const [voiceNotice, setVoiceNotice] = useState('')
 
   useEffect(() => controls.onLinkStatus(setStatus), [controls])
 
@@ -141,12 +144,51 @@ export default function MobileHost({ mode, controls }: Props) {
     }
   }
 
+  const loadVoiceConfig = async (): Promise<void> => {
+    try {
+      setVoiceConfig(await window.api.voice.config())
+    } catch (error) {
+      report(error)
+    }
+  }
+
+  const saveVoiceConfig = async (): Promise<void> => {
+    if (!voiceConfig) return
+    setVoiceBusy(true)
+    setVoiceNotice('')
+    try {
+      await window.api.voice.setConfig(voiceConfig)
+      setVoiceNotice('Voice settings saved.')
+    } catch (error) {
+      report(error)
+    } finally {
+      setVoiceBusy(false)
+    }
+  }
+
+  const previewVoice = async (): Promise<void> => {
+    if (!voiceConfig) return
+    setVoiceBusy(true)
+    setVoiceNotice('')
+    try {
+      await window.api.voice.setConfig(voiceConfig)
+      await window.api.voice.speak('This is how I sound with the current rate, pitch, and volume.')
+      setVoiceNotice('Preview finished.')
+    } catch (error) {
+      report(error)
+    } finally {
+      setVoiceBusy(false)
+    }
+  }
+
   const openSettings = (): void => {
     setShowSetup(true)
     setSetupNotice('')
     setTailscaleMessage('')
+    setVoiceNotice('')
     void loadAdult()
     void loadTailscale()
+    void loadVoiceConfig()
   }
 
   const switchMode = async (next: MobileMode): Promise<void> => {
@@ -409,6 +451,72 @@ export default function MobileHost({ mode, controls }: Props) {
                 {update?.newer && update.tag && (
                   <p className="sheet-hint">Latest tag <code>{update.tag}</code> · {update.name}</p>
                 )}
+              </div>
+
+              <div className="setup-group">
+                <h4>Voice playback</h4>
+                {!voiceConfig
+                  ? <p className="sheet-hint">Loading voice settings…</p>
+                  : (
+                    <>
+                      <label className="voice-slider">
+                        <span>Rate (speed): {voiceConfig.sapiRate}</span>
+                        <input
+                          type="range"
+                          min={-10}
+                          max={10}
+                          step={1}
+                          value={voiceConfig.sapiRate}
+                          onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiRate: Number(event.target.value) })}
+                        />
+                      </label>
+                      <label className="voice-slider">
+                        <span>Pitch: {voiceConfig.sapiPitch}%</span>
+                        <input
+                          type="range"
+                          min={50}
+                          max={200}
+                          step={5}
+                          value={voiceConfig.sapiPitch}
+                          onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiPitch: Number(event.target.value) })}
+                        />
+                      </label>
+                      <label className="voice-slider">
+                        <span>Volume: {voiceConfig.sapiVolume}%</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={voiceConfig.sapiVolume}
+                          onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiVolume: Number(event.target.value) })}
+                        />
+                      </label>
+                      <div className="setup-actions">
+                        <button
+                          type="button"
+                          className="sync-button primary"
+                          disabled={voiceBusy}
+                          onClick={() => void saveVoiceConfig()}
+                        >
+                          Save voice
+                        </button>
+                        <button
+                          type="button"
+                          className="sync-button"
+                          disabled={voiceBusy}
+                          onClick={() => void previewVoice()}
+                        >
+                          {voiceBusy ? 'Speaking…' : 'Test voice'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                <p className="sheet-hint">
+                  Uses the phone's built-in TTS in Phone mode, or the PC voice when linked. Rate, pitch, and
+                  volume are stored on this device; no audio is sent anywhere.
+                </p>
+                {voiceNotice && <p className="sheet-hint">{voiceNotice}</p>}
               </div>
 
               <div className="setup-group">

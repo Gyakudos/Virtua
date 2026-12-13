@@ -753,6 +753,20 @@ button:disabled {
   gap: 8px;
 }
 
+.voice-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.voice-slider input[type='range'] {
+  width: 100%;
+  accent-color: #4a7fd0;
+}
+
 /* Portable Sync --------------------------------------------------------- */
 
 .sync-screen {

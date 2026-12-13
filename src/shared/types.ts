@@ -331,6 +331,8 @@ export interface VoiceConfig {
   ttsEngine: TtsEngine
   sapiVoice: string
   sapiRate: number
+  sapiVolume: number
+  sapiPitch: number
   piperExecutable: string
   piperModel: string
   piperConfig: string
@@ -344,6 +346,7 @@ export interface VoiceStatus {
   whisperReady: boolean
   piperConfigured: boolean
   sampleRate: number
+  sapiVoices: string[]
 }
 
 export interface SpokenAudio {

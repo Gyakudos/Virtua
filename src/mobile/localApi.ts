@@ -64,6 +64,8 @@ function voiceConfig(): VoiceConfig {
     ttsEngine: 'sapi',
     sapiVoice: '',
     sapiRate: 0,
+    sapiVolume: 100,
+    sapiPitch: 100,
     piperExecutable: '',
     piperModel: '',
     piperConfig: '',
@@ -79,7 +81,8 @@ function voiceStatus(): VoiceStatus {
     whisperModel: 'device speech recognizer',
     whisperReady: available,
     piperConfigured: false,
-    sampleRate: 16000
+    sampleRate: 16000,
+    sapiVoices: []
   }
 }
 
@@ -605,7 +608,13 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
       case 'voice.status':
         return voiceStatus()
       case 'voice.speak': {
-        const result = await callNative<{ spoken: boolean }>('speak', { text: String(args[0]) })
+        const config = voiceConfig()
+        const result = await callNative<{ spoken: boolean }>('speak', {
+          text: String(args[0]),
+          rate: config.sapiRate,
+          pitch: config.sapiPitch,
+          volume: config.sapiVolume
+        })
         return { audio: silentWav(), mimeType: 'audio/wav', engine: 'sapi', characters: String(args[0]).length, spoken: result.spoken } satisfies SpokenAudio & { spoken: boolean }
       }
       case 'voice.stop':

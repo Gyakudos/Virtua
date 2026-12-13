@@ -74,6 +74,7 @@ A strictly local-only desktop assistant. No cloud APIs, no telemetry, no runtime
   - Reminders fire as local OS notifications within 5 minutes of their time
 - **Local voice:** click **Voice** in the toolbar (or type `/voice`)
   - **Text-to-speech:** Windows SAPI (built in, no download) or an optional local Piper executable/model you provide; audio is generated on this PC and played in the app
+  - **Voice tuning:** pick any installed SAPI voice and adjust rate, pitch, and volume; Auto-speak makes the persona speak every finished reply. Pitch uses SAPI SSML and some installed voices may ignore it
   - **Speech-to-text:** click **Listen** in the composer, speak, then click **Stop mic**; Whisper `ggml-tiny.en` runs entirely in-process via `whisper.cpp` WASM with the seeded `assets/voice/ggml-tiny.en.bin`
   - Microphone permission is allowed only for the app's own local page; captured PCM is never uploaded and is limited to 30 seconds
   - **Lip-sync:** played audio is analysed with Web Audio; the live amplitude drives VRM `aa`/`oh` shape keys or the 2D fallback mouth
@@ -93,6 +94,7 @@ A local-first WebView app under `android/` reuses the same React UI through a Ko
 - **Desktop link mode** connects to the desktop bridge over your LAN, mDNS, or Tailscale only. The APK stores a stable device ID so the paired phone appears in the PC's Trusted Devices list. No cloud relay or account is involved.
 - **Copy from desktop:** use **Export for Android…**, copy the resulting folder to the phone, then use **Import bundle** in the phone app. Referenced `.vrm` files are remapped to the phone copies. No VRM is bundled in the APK.
 - **Sync later:** with the bridge connected, **Pull from PC** pulls a versioned snapshot from the desktop; **Push to PC** replaces desktop data with the phone snapshot using the desktop app's transactional restore path.
+- **Voice:** the chat composer has **Mic** (on-device speech recognition; microphone permission is requested only when tapped) and **Voice/Voice on** (device TTS; **Voice on** speaks each finished reply). Tune rate, pitch, and volume under **Settings → Voice playback**, then **Test voice** to preview. Audio is never relayed by Virtua.
 - Build web assets with `npm run build:android:assets`, then build the APK from `android/` with Gradle (`assembleDebug`). Android SDK, Java, and Gradle wrapper are used locally; no remote build service.
 
 ## Downloads

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,8 @@ const DEFAULT_CONFIG: VoiceConfig = {
   ttsEngine: 'sapi',
   sapiVoice: '',
   sapiRate: 0,
+  sapiVolume: 100,
+  sapiPitch: 100,
   piperExecutable: '',
   piperModel: '',
   piperConfig: '',
@@ -24,6 +26,7 @@ const DEFAULT_CONFIG: VoiceConfig = {
 }
 
 let activeSpeech: ChildProcess | null = null
+let cachedSapiVoices: string[] | null = null
 let whisperPromise: Promise<WhisperModule> | null = null
 let whisperReady = false
 let modelBytes: Uint8Array | null = null
@@ -44,6 +47,8 @@ export function setVoiceConfig(config: VoiceConfig): void {
     ttsEngine: config.ttsEngine === 'piper' ? 'piper' : 'sapi',
     sapiVoice: String(config.sapiVoice ?? '').slice(0, 200),
     sapiRate: Math.max(-10, Math.min(10, Number(config.sapiRate) || 0)),
+    sapiVolume: Math.max(0, Math.min(100, Number(config.sapiVolume ?? 100) || 0)),
+    sapiPitch: Math.max(50, Math.min(200, Number(config.sapiPitch ?? 100) || 100)),
     piperExecutable: String(config.piperExecutable ?? '').slice(0, 1000),
     piperModel: String(config.piperModel ?? '').slice(0, 1000),
     piperConfig: String(config.piperConfig ?? '').slice(0, 1000),
@@ -58,6 +63,27 @@ export function sttModelPath(): string {
   return localAssetPath('voice', 'ggml-tiny.en.bin')
 }
 
+/** Installed Windows SAPI voice names, cached for the process lifetime. */
+function listSapiVoices(): string[] {
+  if (process.platform !== 'win32') return []
+  if (cachedSapiVoices) return cachedSapiVoices
+  try {
+    const script = [
+      'Add-Type -AssemblyName System.Speech',
+      '$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer',
+      '$synth.GetInstalledVoices() | ForEach-Object { if ($_.Enabled) { $_.VoiceInfo.Name } }',
+      '$synth.Dispose()'
+    ].join('; ')
+    const output = execFileSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script
+    ], { encoding: 'utf8', timeout: 5_000, windowsHide: true })
+    cachedSapiVoices = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  } catch {
+    cachedSapiVoices = []
+  }
+  return cachedSapiVoices
+}
+
 export function status(config: VoiceConfig = getVoiceConfig()): VoiceStatus {
   return {
     sapi: process.platform === 'win32',
@@ -67,7 +93,8 @@ export function status(config: VoiceConfig = getVoiceConfig()): VoiceStatus {
       config.piperExecutable && existsSync(config.piperExecutable) &&
       config.piperModel && existsSync(config.piperModel)
     ),
-    sampleRate: SAMPLE_RATE
+    sampleRate: SAMPLE_RATE,
+    sapiVoices: listSapiVoices()
   }
 }
 
@@ -138,9 +165,12 @@ const SAPI_SCRIPT = [
   '$text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:VA_TTS_TEXT))',
   '$voice = New-Object System.Speech.Synthesis.SpeechSynthesizer',
   "if ($env:VA_TTS_RATE -ne '') { $voice.Rate = [int]$env:VA_TTS_RATE }",
+  "if ($env:VA_TTS_VOLUME -ne '') { $voice.Volume = [int]$env:VA_TTS_VOLUME }",
   "if ($env:VA_TTS_VOICE -ne '') { try { $voice.SelectVoice($env:VA_TTS_VOICE) } catch {} }",
   '$voice.SetOutputToWaveFile($env:VA_TTS_OUT)',
-  '$voice.Speak($text)',
+  '$escaped = [System.Security.SecurityElement]::Escape($text)',
+  "$ssml = '<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"en-US\"><prosody pitch=\"' + $env:VA_TTS_PITCH + '\">' + $escaped + '</prosody></speak>'",
+  'try { $voice.SpeakSsml($ssml) } catch { $voice.Speak($text) }',
   '$voice.Dispose()'
 ].join('; ')
 
@@ -167,6 +197,9 @@ function runSynth(child: ChildProcess, outputPath: string, text: string): Promis
 }
 
 function speakWithSapi(text: string, config: VoiceConfig, outputPath: string): Promise<SpokenAudio> {
+  const volume = Math.max(0, Math.min(100, Number(config.sapiVolume ?? 100) || 0))
+  const pitch = Math.max(50, Math.min(200, Number(config.sapiPitch ?? 100) || 100)) - 100
+  const pitchText = `${pitch >= 0 ? '+' : ''}${pitch}%`
   const child = spawn('powershell.exe', [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', SAPI_SCRIPT
   ], {
@@ -176,7 +209,9 @@ function speakWithSapi(text: string, config: VoiceConfig, outputPath: string): P
       VA_TTS_TEXT: Buffer.from(text, 'utf8').toString('base64'),
       VA_TTS_OUT: outputPath,
       VA_TTS_RATE: String(config.sapiRate),
-      VA_TTS_VOICE: config.sapiVoice
+      VA_TTS_VOICE: config.sapiVoice,
+      VA_TTS_VOLUME: String(volume),
+      VA_TTS_PITCH: pitchText
     }
   })
   return runSynth(child, outputPath, text)

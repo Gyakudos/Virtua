@@ -2,6 +2,7 @@ package com.virtua.nativeandroid
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -105,7 +106,12 @@ class VirtuaBridge(
             "finishModel" -> finishModel(args)
             "cancelModel" -> cancelModel(args)
             "scanQr" -> launchOnMain { activity.launchQrScanner(callbackId) }
-            "speak" -> speak(args.optString("text"))
+            "speak" -> speak(
+                args.optString("text"),
+                args.optDouble("rate", 0.0),
+                args.optDouble("pitch", 100.0),
+                args.optDouble("volume", 100.0),
+            )
             "stopSpeaking" -> stopSpeaking()
             "listen" -> launchOnMain { activity.launchSpeechRecognizer(callbackId, args.optString("language", "en")) }
             "importBundleFromSaf" -> launchOnMain { activity.launchImportBundle(callbackId) }
@@ -619,9 +625,18 @@ class VirtuaBridge(
     // Text-to-speech
     // ---------------------------------------------------------------------
 
-    private suspend fun speak(text: String): Boolean = withContext(Dispatchers.Main) {
+    private suspend fun speak(
+        text: String,
+        rate: Double,
+        pitch: Double,
+        volume: Double,
+    ): Boolean = withContext(Dispatchers.Main) {
         if (text.isBlank()) return@withContext false
         stopSpeakingInternal()
+        // rate: -10..10 (SAPI-style) -> 0.5..1.5; pitch: 50..200 -> 0.5..2.0; volume: 0..100 -> 0..1.
+        val speechRate = (1.0 + rate.coerceIn(-10.0, 10.0) * 0.05).toFloat()
+        val speechPitch = (pitch.coerceIn(50.0, 200.0) / 100.0).toFloat()
+        val speechVolume = (volume.coerceIn(0.0, 100.0) / 100.0).toFloat()
 
         suspendCancellableCoroutine<Boolean> { continuation ->
             var engine: TextToSpeech? = null
@@ -656,6 +671,8 @@ class VirtuaBridge(
                     }
 
                     val utteranceId = "virtua-tts-${System.currentTimeMillis()}"
+                    current.setSpeechRate(speechRate)
+                    current.setPitch(speechPitch)
                     current.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) = Unit
                         override fun onDone(utteranceId: String?) = finish(true)
@@ -664,7 +681,10 @@ class VirtuaBridge(
                         override fun onError(utteranceId: String?, errorCode: Int) = finish(false)
                     })
 
-                    val result = current.speak(text.take(4000), TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                    val params = Bundle().apply {
+                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, speechVolume)
+                    }
+                    val result = current.speak(text.take(4000), TextToSpeech.QUEUE_FLUSH, params, utteranceId)
                     if (result != TextToSpeech.SUCCESS) finish(false)
                 }
                 continuation.invokeOnCancellation {
