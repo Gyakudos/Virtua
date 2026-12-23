@@ -60,7 +60,7 @@ function avatarConfig(): AvatarConfig {
 }
 
 function voiceConfig(): VoiceConfig {
-  return jsonSetting<VoiceConfig>('voice.config', {
+  const defaults: VoiceConfig = {
     ttsEngine: 'sapi',
     sapiVoice: '',
     sapiRate: 0,
@@ -70,8 +70,12 @@ function voiceConfig(): VoiceConfig {
     piperModel: '',
     piperConfig: '',
     sttLanguage: 'en',
-    autoSpeak: false
-  })
+    autoSpeak: false,
+    activeProfileId: '',
+    profiles: [],
+    personaVoices: {}
+  }
+  return { ...defaults, ...jsonSetting<Partial<VoiceConfig>>('voice.config', defaults) }
 }
 
 function voiceStatus(): VoiceStatus {
@@ -609,11 +613,15 @@ export function createLocalApi(): { api: Window['api']; controller: LocalControl
         return voiceStatus()
       case 'voice.speak': {
         const config = voiceConfig()
+        const personaId = typeof args[1] === 'string' ? String(args[1]) : ''
+        const profileId = (personaId && config.personaVoices[personaId]) || config.activeProfileId
+        const profile = profileId ? config.profiles.find((item) => item.id === profileId) : undefined
+        const resolved = profile ? { ...config, sapiRate: profile.sapiRate, sapiPitch: profile.sapiPitch, sapiVolume: profile.sapiVolume } : config
         const result = await callNative<{ spoken: boolean }>('speak', {
           text: String(args[0]),
-          rate: config.sapiRate,
-          pitch: config.sapiPitch,
-          volume: config.sapiVolume
+          rate: resolved.sapiRate,
+          pitch: resolved.sapiPitch,
+          volume: resolved.sapiVolume
         })
         return { audio: silentWav(), mimeType: 'audio/wav', engine: 'sapi', characters: String(args[0]).length, spoken: result.spoken } satisfies SpokenAudio & { spoken: boolean }
       }

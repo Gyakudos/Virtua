@@ -455,7 +455,7 @@ function registerIpc(): void {
   ipcMain.handle('voice:config', () => voice.getVoiceConfig())
   ipcMain.handle('voice:setConfig', (_event, config: VoiceConfig) => voice.setVoiceConfig(config))
   ipcMain.handle('voice:status', () => voice.status())
-  ipcMain.handle('voice:speak', (_event, text: string) => voice.speak(text))
+  ipcMain.handle('voice:speak', (_event, text: string, personaId?: string | null) => voice.speak(text, undefined, personaId))
   ipcMain.handle('voice:stop', () => voice.stopSpeech())
   ipcMain.handle('voice:transcribe', (_event, samples: Float32Array, language?: string) =>
     voice.transcribe(samples, language))

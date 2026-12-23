@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import whisperFactory, { type WhisperModule } from 'whisper.cpp'
-import type { SpokenAudio, TranscriptionResult, VoiceConfig, VoiceStatus } from '../shared/types'
+import type { SpokenAudio, TranscriptionResult, VoiceConfig, VoiceProfile, VoiceStatus } from '../shared/types'
 import { localAssetPath } from './assets'
 import * as store from './storage'
 
@@ -22,7 +22,72 @@ const DEFAULT_CONFIG: VoiceConfig = {
   piperModel: '',
   piperConfig: '',
   sttLanguage: 'en',
-  autoSpeak: false
+  autoSpeak: false,
+  activeProfileId: '',
+  profiles: [],
+  personaVoices: {}
+}
+
+function clampRate(value: unknown): number {
+  return Math.max(-10, Math.min(10, Number(value) || 0))
+}
+
+function clampVolume(value: unknown): number {
+  return Math.max(0, Math.min(100, Number(value ?? 100) || 0))
+}
+
+function clampPitch(value: unknown): number {
+  return Math.max(50, Math.min(200, Number(value ?? 100) || 100))
+}
+
+function sanitizeProfile(raw: unknown): VoiceProfile | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Partial<VoiceProfile>
+  const id = String(value.id ?? '').trim().slice(0, 120)
+  const name = String(value.name ?? '').trim().slice(0, 80)
+  if (!id || !name) return null
+  return {
+    id,
+    name,
+    ttsEngine: value.ttsEngine === 'piper' ? 'piper' : 'sapi',
+    sapiVoice: String(value.sapiVoice ?? '').slice(0, 200),
+    sapiRate: clampRate(value.sapiRate),
+    sapiVolume: clampVolume(value.sapiVolume),
+    sapiPitch: clampPitch(value.sapiPitch)
+  }
+}
+
+function sanitizeVoiceConfig(config: Partial<VoiceConfig> | null | undefined): VoiceConfig {
+  const base = { ...DEFAULT_CONFIG, ...(config ?? {}) }
+  const profiles = Array.isArray(base.profiles)
+    ? base.profiles.map(sanitizeProfile).filter((item): item is VoiceProfile => Boolean(item)).slice(0, 50)
+    : []
+  const personaVoices: Record<string, string> = {}
+  if (base.personaVoices && typeof base.personaVoices === 'object') {
+    for (const [personaId, profileId] of Object.entries(base.personaVoices)) {
+      const key = String(personaId).trim().slice(0, 120)
+      const value = String(profileId).trim().slice(0, 120)
+      if (key && value) personaVoices[key] = value
+    }
+  }
+  const activeProfileId = profiles.some((profile) => profile.id === base.activeProfileId)
+    ? String(base.activeProfileId)
+    : ''
+  return {
+    ttsEngine: base.ttsEngine === 'piper' ? 'piper' : 'sapi',
+    sapiVoice: String(base.sapiVoice ?? '').slice(0, 200),
+    sapiRate: clampRate(base.sapiRate),
+    sapiVolume: clampVolume(base.sapiVolume),
+    sapiPitch: clampPitch(base.sapiPitch),
+    piperExecutable: String(base.piperExecutable ?? '').slice(0, 1000),
+    piperModel: String(base.piperModel ?? '').slice(0, 1000),
+    piperConfig: String(base.piperConfig ?? '').slice(0, 1000),
+    sttLanguage: String(base.sttLanguage ?? 'en').slice(0, 20) || 'en',
+    autoSpeak: base.autoSpeak === true,
+    activeProfileId,
+    profiles,
+    personaVoices
+  }
 }
 
 let activeSpeech: ChildProcess | null = null
@@ -36,26 +101,29 @@ export function getVoiceConfig(): VoiceConfig {
   const raw = store.getSetting('voice.config')
   if (!raw) return { ...DEFAULT_CONFIG }
   try {
-    return { ...DEFAULT_CONFIG, ...JSON.parse(raw) as Partial<VoiceConfig> }
+    return sanitizeVoiceConfig(JSON.parse(raw) as Partial<VoiceConfig>)
   } catch {
     return { ...DEFAULT_CONFIG }
   }
 }
 
 export function setVoiceConfig(config: VoiceConfig): void {
-  const safe: VoiceConfig = {
-    ttsEngine: config.ttsEngine === 'piper' ? 'piper' : 'sapi',
-    sapiVoice: String(config.sapiVoice ?? '').slice(0, 200),
-    sapiRate: Math.max(-10, Math.min(10, Number(config.sapiRate) || 0)),
-    sapiVolume: Math.max(0, Math.min(100, Number(config.sapiVolume ?? 100) || 0)),
-    sapiPitch: Math.max(50, Math.min(200, Number(config.sapiPitch ?? 100) || 100)),
-    piperExecutable: String(config.piperExecutable ?? '').slice(0, 1000),
-    piperModel: String(config.piperModel ?? '').slice(0, 1000),
-    piperConfig: String(config.piperConfig ?? '').slice(0, 1000),
-    sttLanguage: String(config.sttLanguage ?? 'en').slice(0, 20) || 'en',
-    autoSpeak: config.autoSpeak === true
+  store.setSetting('voice.config', JSON.stringify(sanitizeVoiceConfig(config)))
+}
+
+function resolveVoiceConfig(config: VoiceConfig, personaId?: string | null): VoiceConfig {
+  const personaProfileId = personaId ? config.personaVoices[personaId] : undefined
+  const profileId = personaProfileId || config.activeProfileId
+  const profile = profileId ? config.profiles.find((item) => item.id === profileId) : undefined
+  if (!profile) return config
+  return {
+    ...config,
+    ttsEngine: profile.ttsEngine,
+    sapiVoice: profile.sapiVoice,
+    sapiRate: profile.sapiRate,
+    sapiVolume: profile.sapiVolume,
+    sapiPitch: profile.sapiPitch
   }
-  store.setSetting('voice.config', JSON.stringify(safe))
 }
 
 export function sttModelPath(): string {
@@ -228,16 +296,17 @@ function speakWithPiper(text: string, config: VoiceConfig, outputPath: string): 
   return result
 }
 
-export async function speak(text: string, config: VoiceConfig = getVoiceConfig()): Promise<SpokenAudio> {
+export async function speak(text: string, config: VoiceConfig = getVoiceConfig(), personaId?: string | null): Promise<SpokenAudio> {
   const clean = text.trim()
   if (!clean) throw new Error('Nothing to speak.')
   if (clean.length > MAX_SPEAK_CHARS) throw new Error(`Text is too long to speak; limit is ${MAX_SPEAK_CHARS} characters.`)
   stopSpeech()
+  const resolved = resolveVoiceConfig(config, personaId)
   const outputPath = join(tmpdir(), `va-voice-${randomUUID()}.wav`)
-  const audio = config.ttsEngine === 'piper'
-    ? await speakWithPiper(clean, config, outputPath)
-    : await speakWithSapi(clean, config, outputPath)
-  return { ...audio, engine: config.ttsEngine }
+  const audio = resolved.ttsEngine === 'piper'
+    ? await speakWithPiper(clean, resolved, outputPath)
+    : await speakWithSapi(clean, resolved, outputPath)
+  return { ...audio, engine: resolved.ttsEngine }
 }
 
 export function stopSpeech(): void {

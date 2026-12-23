@@ -162,7 +162,8 @@ export default function AssistantApp() {
   const [calendarMessage, setCalendarMessage] = useState('')
   const [voiceConfig, setVoiceConfig] = useState<VoiceConfig>({
     ttsEngine: 'sapi', sapiVoice: '', sapiRate: 0, sapiVolume: 100, sapiPitch: 100,
-    piperExecutable: '', piperModel: '', piperConfig: '', sttLanguage: 'en', autoSpeak: false
+    piperExecutable: '', piperModel: '', piperConfig: '', sttLanguage: 'en', autoSpeak: false,
+    activeProfileId: '', profiles: [], personaVoices: {}
   })
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null)
   const [voiceText, setVoiceText] = useState('')
@@ -646,13 +647,13 @@ export default function AssistantApp() {
     finishSpeech()
   }
 
-  const speakText = async (text: string): Promise<void> => {
+  const speakText = async (text: string, personaIdForVoice?: string | null): Promise<void> => {
     const clean = text.trim()
     if (!clean || voiceBusy) return
     setVoiceBusy(true)
     setVoiceMessage('')
     try {
-      const spoken = await window.api.voice.speak(clean)
+      const spoken = await window.api.voice.speak(clean, personaIdForVoice ?? null)
       await playSpeech(spoken)
       setVoiceMessage(`${spoken.engine} · ${spoken.characters} characters`)
     } catch (cause) {
@@ -664,7 +665,7 @@ export default function AssistantApp() {
 
   const speakLast = async (): Promise<void> => {
     const last = [...messages].reverse().find((message) => message.role === 'assistant')
-    await speakText(last?.content || input)
+    await speakText(last?.content || input, personaId)
   }
 
   const startListening = async (): Promise<void> => {
@@ -851,7 +852,7 @@ export default function AssistantApp() {
       setStreaming(false)
       if (!failed) setAvatarState('idle')
       requestIdRef.current = null
-      if (!failed && content.trim() && voiceConfig.autoSpeak) void speakText(content)
+      if (!failed && content.trim() && voiceConfig.autoSpeak) void speakText(content, personaId)
     }
 
     if (agentMode) {
@@ -1351,6 +1352,24 @@ export default function AssistantApp() {
               onChange={(event) => setPersonaEditor({ ...personaEditor, systemPrompt: event.target.value })}
               placeholder="System prompt…"
             />
+            <label className="field"><span>Voice (for this persona)</span>
+              <select
+                value={voiceConfig.personaVoices[personaEditor.id] ?? ''}
+                onChange={(event) => {
+                  const personaVoices = { ...voiceConfig.personaVoices }
+                  const value = event.target.value
+                  if (value) personaVoices[personaEditor.id] = value
+                  else delete personaVoices[personaEditor.id]
+                  const next = { ...voiceConfig, personaVoices }
+                  setVoiceConfig(next)
+                  void window.api.voice.setConfig(next).catch(() => {})
+                }}
+              >
+                <option value="">Use active/default voice</option>
+                {voiceConfig.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+              </select>
+              <small className="muted">Create voice profiles in Data ? Voice, then pick one here. Save Voice settings to keep the binding.</small>
+            </label>
             <div className="editor-actions">
               <button type="button" className="primary small" onClick={() => void savePersona()}>Save</button>
               {!personaEditor.builtin && (
@@ -1900,6 +1919,65 @@ export default function AssistantApp() {
                   </label>
                   {voiceConfig.ttsEngine === 'sapi' ? (
                     <div className="voice-fields">
+                      <label className="field"><span>Voice profile</span>
+                        <select
+                          value={voiceConfig.activeProfileId}
+                          onChange={(event) => {
+                            const activeProfileId = event.target.value
+                            const profile = voiceConfig.profiles.find((item) => item.id === activeProfileId)
+                            if (!profile) {
+                              setVoiceConfig({ ...voiceConfig, activeProfileId: '' })
+                              return
+                            }
+                            setVoiceConfig({
+                              ...voiceConfig,
+                              activeProfileId,
+                              ttsEngine: profile.ttsEngine,
+                              sapiVoice: profile.sapiVoice,
+                              sapiRate: profile.sapiRate,
+                              sapiVolume: profile.sapiVolume,
+                              sapiPitch: profile.sapiPitch
+                            })
+                          }}
+                        >
+                          <option value="">Custom (unsaved)</option>
+                          {voiceConfig.profiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+                        </select>
+                      </label>
+                      <div className="row-actions">
+                        <button type="button" className="small" onClick={() => {
+                          const name = window.prompt('Profile name', voiceConfig.sapiVoice || 'My voice')?.trim()
+                          if (!name) return
+                          const profile = {
+                            id: makeId(),
+                            name,
+                            ttsEngine: 'sapi' as const,
+                            sapiVoice: voiceConfig.sapiVoice,
+                            sapiRate: voiceConfig.sapiRate,
+                            sapiVolume: voiceConfig.sapiVolume,
+                            sapiPitch: voiceConfig.sapiPitch
+                          }
+                          setVoiceConfig({ ...voiceConfig, profiles: [...voiceConfig.profiles, profile], activeProfileId: profile.id })
+                        }}>Save as profile</button>
+                        {voiceConfig.activeProfileId && (
+                          <>
+                            <button type="button" className="small" onClick={() => {
+                              setVoiceConfig({
+                                ...voiceConfig,
+                                profiles: voiceConfig.profiles.map((profile) => profile.id === voiceConfig.activeProfileId
+                                  ? { ...profile, ttsEngine: 'sapi', sapiVoice: voiceConfig.sapiVoice, sapiRate: voiceConfig.sapiRate, sapiVolume: voiceConfig.sapiVolume, sapiPitch: voiceConfig.sapiPitch }
+                                  : profile)
+                              })
+                            }}>Update profile</button>
+                            <button type="button" className="small danger" onClick={() => {
+                              const id = voiceConfig.activeProfileId
+                              const personaVoices = { ...voiceConfig.personaVoices }
+                              for (const [k, v] of Object.entries(personaVoices)) if (v === id) delete personaVoices[k]
+                              setVoiceConfig({ ...voiceConfig, activeProfileId: '', profiles: voiceConfig.profiles.filter((p) => p.id !== id), personaVoices })
+                            }}>Delete profile</button>
+                          </>
+                        )}
+                      </div>
                       <label className="field"><span>Voice / tone</span>
                         <select value={voiceConfig.sapiVoice} onChange={(event) => setVoiceConfig({ ...voiceConfig, sapiVoice: event.target.value })}>
                           <option value="">System default</option>

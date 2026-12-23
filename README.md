@@ -75,6 +75,7 @@ A strictly local-only desktop assistant. No cloud APIs, no telemetry, no runtime
 - **Local voice:** click **Voice** in the toolbar (or type `/voice`)
   - **Text-to-speech:** Windows SAPI (built in, no download) or an optional local Piper executable/model you provide; audio is generated on this PC and played in the app
   - **Voice tuning:** pick any installed SAPI voice and adjust rate, pitch, and volume; Auto-speak makes the persona speak every finished reply. Pitch uses SAPI SSML and some installed voices may ignore it
+  - **Voice profiles:** save named SAPI voice presets (voice/rate/pitch/volume), switch the active profile, and bind a profile to a persona so that persona speaks in its own voice
   - **Speech-to-text:** click **Listen** in the composer, speak, then click **Stop mic**; Whisper `ggml-tiny.en` runs entirely in-process via `whisper.cpp` WASM with the seeded `assets/voice/ggml-tiny.en.bin`
   - Microphone permission is allowed only for the app's own local page; captured PCM is never uploaded and is limited to 30 seconds
   - **Lip-sync:** played audio is analysed with Web Audio; the live amplitude drives VRM `aa`/`oh` shape keys or the 2D fallback mouth

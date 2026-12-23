@@ -327,6 +327,16 @@ export interface CalendarImportResult {
 
 export type TtsEngine = 'sapi' | 'piper'
 
+export interface VoiceProfile {
+  id: string
+  name: string
+  ttsEngine: TtsEngine
+  sapiVoice: string
+  sapiRate: number
+  sapiVolume: number
+  sapiPitch: number
+}
+
 export interface VoiceConfig {
   ttsEngine: TtsEngine
   sapiVoice: string
@@ -338,6 +348,10 @@ export interface VoiceConfig {
   piperConfig: string
   sttLanguage: string
   autoSpeak: boolean
+  activeProfileId: string
+  profiles: VoiceProfile[]
+  /** personaId -> voice profile id */
+  personaVoices: Record<string, string>
 }
 
 export interface VoiceStatus {

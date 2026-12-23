@@ -144,7 +144,7 @@ declare global {
         config(): Promise<VoiceConfig>
         setConfig(config: VoiceConfig): Promise<void>
         status(): Promise<VoiceStatus>
-        speak(text: string): Promise<SpokenAudio>
+        speak(text: string, personaId?: string | null): Promise<SpokenAudio>
         stop(): Promise<void>
         transcribe(samples: Float32Array, language?: string): Promise<TranscriptionResult>
       }

@@ -296,7 +296,7 @@ const api = {
     config: (): Promise<VoiceConfig> => ipcRenderer.invoke('voice:config'),
     setConfig: (config: VoiceConfig): Promise<void> => ipcRenderer.invoke('voice:setConfig', config),
     status: (): Promise<VoiceStatus> => ipcRenderer.invoke('voice:status'),
-    speak: (text: string): Promise<SpokenAudio> => ipcRenderer.invoke('voice:speak', text),
+    speak: (text: string, personaId?: string | null): Promise<SpokenAudio> => ipcRenderer.invoke('voice:speak', text, personaId),
     stop: (): Promise<void> => ipcRenderer.invoke('voice:stop'),
     transcribe: (samples: Float32Array, language?: string): Promise<TranscriptionResult> =>
       ipcRenderer.invoke('voice:transcribe', samples, language)
